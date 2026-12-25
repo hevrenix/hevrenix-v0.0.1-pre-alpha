@@ -42,6 +42,7 @@ async function main() {
     await call('/wholesale',undefined,403)
     await call('/wholesale',{},403)
   await call('/products', {},403)
+  await call('/products/import-prices',[],403)
   await call('/invoices', {},403)
   const rotate = () => app.request('/api/auth/refresh',{method:'POST', headers:{'x-refresh-token':refresh}})
   const responses = await Promise.all([rotate(), rotate()])
@@ -81,6 +82,12 @@ async function main() {
   const found = await call('/products?search=TT-')
   assert.equal(found.length,1)
   const productId = found[0].id
+  const change={id:productId,sku:'TT-100',oldCost:15.45,oldSale:20,costPrice:16,salePrice:22}
+  await call('/products/import-prices',[change])
+  await call('/products/import-prices',[{...change,salePrice:23}],409)
+  const revert={...change,oldCost:16,oldSale:22,costPrice:15.45,salePrice:20}
+  await call('/products/import-prices',[revert,{...change,id:'no-such-product',sku:'missing'}],409)
+  await call('/products/import-prices',[revert])
   const warehouseId = 'WH-01'
   const move = { productId, warehouseId, type:'in', barcode:'000132', qty:10 }
   await call('/stock/movements',move,201)

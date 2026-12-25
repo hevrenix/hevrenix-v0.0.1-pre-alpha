@@ -109,7 +109,7 @@ export function ProductsPageClient() {
   return (
     <>
       <PageHeader title="Ürünler" description="Ürün kartları, fiyatlar ve stok durumu.">
-        {!isLoading && (!isError || products.length > 0) && <CatalogExcel products={filtered} />}
+        {!isLoading && (!isError || products.length > 0) && <CatalogExcel products={filtered} catalog={products} />}
         {isManager && <Button render={<Link href="/urunler/yeni"><Plus />Yeni ürün</Link>} />}
       </PageHeader>
       {isLoading && (

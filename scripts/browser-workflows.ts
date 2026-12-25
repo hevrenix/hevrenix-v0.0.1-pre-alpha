@@ -171,7 +171,8 @@ export async function checkWorkflows(page: Page, scenario: string) {
     await page.getByLabel('Müşteri', {exact:true}).fill('CARI-001')
     await page.getByLabel('Ürün / Hizmet').fill('000123456')
     await page.getByLabel('Miktar').fill('1,5')
-    assert.equal(await page.getByLabel('Birim fiyat (₺)').inputValue(), '40')
+    // UI-100 was repriced through the Excel upload in browser-erp.ts.
+    assert.equal(await page.getByLabel('Birim fiyat (₺)').inputValue(), '42.75')
     await checkLayout('fatura')
     await button('Taslağı kaydet').click()
     await button('Düzenle').waitFor()
@@ -199,7 +200,7 @@ export async function checkWorkflows(page: Page, scenario: string) {
       from transactions t join invoice_lines l on l.invoice_id=t.related_doc_id join products p on p.id=l.product_id
       where t.related_doc_id=${invoiceId}`
     assert.deepEqual([Number(payment.amount),payment.finance_account_id,payment.current_account_id,payment.sku],
-      [96,target,'CARI-001','UI-100'])
+      [102.60,target,'CARI-001','UI-100'])
     await nav('Görevler')
     await nav(invoiceId)
     await button('Kopyasını oluştur').waitFor()

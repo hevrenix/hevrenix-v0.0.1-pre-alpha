@@ -8,7 +8,7 @@ import next from 'next'
 import assert from 'node:assert/strict'
 import { app } from '../server/app'
 import { makeWorkbook } from '../lib/excel'
-import { columns } from '../lib/product-import'
+import { catalogColumns,priceColumns } from '../lib/product-import'
 import { sql } from '../server/db/client'
 import { hashPassword } from '../server/lib/auth'
 import { checkWorkflows } from './browser-workflows'
@@ -72,10 +72,19 @@ async function main() {
     const nav = (name:string) => page.getByRole('link',{name,exact:true}).first().click()
     await nav('Ürünler')
     await page.getByRole('button',{name:'İçe aktar'}).click()
-    const file = await makeWorkbook([{title:'Ürünler',headers:columns,rows:[['UI-100','Yeni ürün testi','000123456','Adet',25,40,20,2,'Marka']]}])
+    const file = await makeWorkbook([{title:'Ürünler',headers:catalogColumns,rows:[['UI-100','Yeni ürün testi','000123456','Adet',25,40,20,2,'Marka','M1','0001; ABC','B-21','G']]}])
     await page.getByLabel('Ürün dosyası').setInputFiles({ name:'urunler.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(file) })
     await page.getByText('1 ürünü ekle',{exact:true}).click()
     await page.getByText('1 ürün eklendi.',{exact:true}).first().waitFor()
+    await page.getByRole('button',{name:'İçe aktar'}).click()
+    await page.getByRole('button',{name:'Fiyat güncelle',exact:true}).click()
+    const prices=await makeWorkbook([{title:'Fiyatlar',headers:priceColumns,rows:[['UI-100',27,42.75]]}])
+    await page.getByLabel('Fiyat dosyası').setInputFiles({name:'fiyat.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(prices)})
+    await page.getByText('1 fiyatı güncelle',{exact:true}).click()
+    await page.getByText('1 ürünün fiyatı güncellendi.',{exact:true}).first().waitFor()
+    const [updated]=await sql`select sale_price,part from products where sku='UI-100'`
+    assert.equal(Number(updated.sale_price),42.75)
+    assert.deepEqual(updated.part.oem,['0001','ABC'])
     const downloaded = page.waitForEvent('download')
     await page.getByRole('button',{name:'Excel indir'}).click()
     assert.equal((await downloaded).suggestedFilename(),'urunler.xlsx')

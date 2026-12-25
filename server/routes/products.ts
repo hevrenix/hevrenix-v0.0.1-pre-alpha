@@ -1,5 +1,5 @@
-import { productImport } from '../../lib/product-import'
-import { partSchema } from '../../lib/auto-parts'
+import { productImport,priceChanges } from '../../lib/product-import'
+import { blankPart,partSchema } from '../../lib/auto-parts'
 import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm'
@@ -332,6 +332,31 @@ productsRoutes.get('/:id/stock', async (c) => {
   return ok(c, rows)
 })
 
+productsRoutes.post('/import-prices',requireRole('admin','manager'),validate(priceChanges),async c=>{
+  const tenant=c.get('tenantId')
+  if(!tenant) return fail(c,403,'İşletme gerekli.')
+  const rows=c.get('validatedBody') as z.infer<typeof priceChanges>
+  const saved=await db.transaction(async tx=>{
+    const current=await tx.select({id:products.id,sku:products.sku,cost:products.costPrice,sale:products.salePrice})
+      .from(products).where(and(eq(products.tenantId,tenant),eq(products.status,'active'),
+        inArray(products.id,rows.map(r=>r.id)))).orderBy(products.id).for('update')
+    const byId=new Map(current.map(p=>[p.id,p]))
+    for(const row of rows) {
+      const p=byId.get(row.id)
+      if(!p||p.sku!==row.sku||Number(p.cost)!==row.oldCost||Number(p.sale)!==row.oldSale) return false
+    }
+    const values=sql.join(rows.map(r=>sql`(${r.id}::text,${r.costPrice}::numeric,${r.salePrice}::numeric)`),sql`, `)
+    await tx.execute(sql`update ${products} as p set cost_price=v.cost, sale_price=v.sale, updated_at=now()
+      from (values ${values}) as v(id,cost,sale) where p.id=v.id and p.tenant_id=${tenant}`)
+    return true
+  })
+  if(!saved) return fail(c,409,'Ürün veya fiyat değişti. Hiçbir fiyat kaydedilmedi. Sayfayı yenileyip dosyayı yeniden seçin.')
+  await invalidate(tenantCachePattern('products:list',tenant))
+  await invalidate(tenantCachePattern('stock:summary',tenant))
+  await audit({ip:clientAddress(c),userId:c.get('user')?.id,entity:'products_import',action:'update',newValues:{rows}})
+  return ok(c,{count:rows.length})
+})
+
 productsRoutes.post('/import', requireRole('admin', 'manager'), validate(productImport), async (c) => {
   const tenantId = c.get('tenantId')
   if (!tenantId) return fail(c, 403, 'İşletme gerekli.')
@@ -345,7 +370,8 @@ productsRoutes.post('/import', requireRole('admin', 'manager'), validate(product
           inArray(products.barcode, rows.map((row) => row.barcode).filter(Boolean))),
       )).limit(1)
       if (existing) return existing
-      await tx.insert(products).values(rows.map((row) => ({
+      await tx.insert(products).values(rows.map(({shelf='',makerCode='',group='',oem=[],...row}) => ({
+        part:shelf||makerCode||group||oem.length?{...blankPart,shelf,makerCode,group,oem,revision:randomUUID()}:null,
         ...row, id: 'XL' + randomUUID().replaceAll('-', '').slice(0,18), tenantId,
         barcode: row.barcode || null, costPrice: String(row.costPrice),
         salePrice: String(row.salePrice), taxRate: String(row.taxRate),
