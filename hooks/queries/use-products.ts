@@ -31,8 +31,9 @@ function mapProduct(item: unknown): Product {
   }
 }
 
-export function useProducts() {
+export function useProducts(enabled=true) {
   return useQuery({
+    enabled,
     queryKey: ['products'],
     queryFn: async ({ signal }) => {
       const rows = await api.getAll<unknown>('/products', signal)

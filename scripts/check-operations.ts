@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {clearFilter} from '../lib/auto-parts'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
@@ -100,6 +101,25 @@ async function main() {
   const vehicle={make:'Test',model:'A',engine:'1.3',from:2015,to:2019,source:'Test data'}
   const card={revision,vehicles:[vehicle],shelf:'B-21',group:'G',oem:['OEM1'],makerCode:'M',warranty:12,offers:[]}
   await sql`update products set part=${JSON.stringify(card)}::jsonb where id=${productId}`
+  const counter=(search:string,page=0,filter=clearFilter)=>call('/products/counter',{search,page,filter,ids:[productId]})
+  const prefix='BENCH'+crypto.randomUUID().slice(0,8)
+  await sql`insert into products(id,sku,name,tenant_id)
+    select ${prefix}::text||i,${prefix}::text||i,'Test filtre',${product.tenant_id}
+    from generate_series(1,10000) i`
+  const t0=performance.now()
+  const first=await counter(prefix)
+  const t1=performance.now()
+  const second=await counter(prefix,1)
+  console.log('Counter 10k, cold/warm ms',Math.round(t1-t0),Math.round(performance.now()-t1))
+  assert.equal(first.total,10000)
+  assert.equal(first.matches.length,40)
+  assert.equal(new Set([...first.matches,...second.matches].map(r=>r.p.id)).size,80)
+  assert.equal(second.pinned[0].id,productId)
+  assert.equal((await counter(prefix+'9999')).exact.sku,prefix+'9999')
+  assert.equal((await counter('OEM1',0,{...clearFilter,stock:true,group:'G',year:'2016'})).matches[0].p.id,productId)
+  assert.equal((await counter('Test 1.3 2021')).total,0)
+  await sql`delete from products where tenant_id=${product.tenant_id} and left(id,13)=${prefix}`
+  assert.equal((await counter(prefix)).total,0)
   const item={id:productId,count:1,unit:'box',quantity:4,price:1539,tax:2000,partRevision:revision,vehicleIndex:0}
   const order={kind:'sale',requestId:crypto.randomUUID(),customerId,items:[item],
     issueDate:istanbulDate(),dueDate:istanbulDate(),note:'Sevkiyat testi'}
@@ -110,6 +130,7 @@ async function main() {
   assert.equal(invoice,retry.id)
   await sql`update products set part=null where id=${productId}`
   assert.equal(await stock(),startQty-4)
+  assert.equal((await counter('TT-100')).exact.stock,first.pinned[0].stock-4)
   await call('/invoices/'+invoice+'/status',{status:'paid',financeAccountId:cashAccount.id},409,'PUT')
   const pay={kind:'payment',invoice,account:cashAccount.id,requestId:crypto.randomUUID(),revision:0,amount:5000}
   await Promise.all([call('/wholesale',pay),call('/wholesale',pay)])

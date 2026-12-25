@@ -1,6 +1,10 @@
 'use client'
 
 import { useMemo } from 'react'
+import { usePathname } from 'next/navigation'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/lib/api/client'
+import type { Product } from '@/lib/data/products'
 import { useAppSettings } from '@/hooks/use-app-settings'
 import { useErpCollections } from '@/hooks/use-erp-store'
 import { istanbulDate, needsStock } from '@/lib/data/follow-up'
@@ -17,7 +21,14 @@ export type AppNotification = {
 
 export function useNotifications() {
   const { settings } = useAppSettings()
-  const { invoices, products, tasks } = useErpCollections()
+  const counter=usePathname()==='/toptan-satis'
+  const { invoices, products:catalog, tasks } = useErpCollections(!counter)
+  const alerts=useQuery({
+    queryKey:['products','low-stock-preview'],
+    enabled:counter&&settings.lowStockAlerts,
+    queryFn:({signal})=>api.get<Pick<Product,'id'|'status'|'name'|'unit'|'stock'|'reorderPoint'>[]>('/products/low-stock?preview=1',signal),
+  })
+  const products=counter?alerts.data:catalog
   const today = istanbulDate()
 
   return useMemo(() => {
@@ -40,8 +51,7 @@ export function useNotifications() {
     }
 
     if (settings.lowStockAlerts) {
-      products
-        .filter(needsStock)
+      products?.filter(needsStock)
         .slice(0, 4)
         .forEach((product) => {
           nextNotifications.push({

@@ -15,6 +15,7 @@ import { notifyLowStock, price, stockBalance, stockCount, stockQuantity, taxRate
 import { created, fail, ok, pagination } from '../lib/http'
 import { requireRole } from '../middleware/auth'
 import { validate } from '../middleware/validate'
+import {counterQuery,searchCounter} from '../lib/parts-counter'
 
 const productSchema = z.object({
   name: z.string().trim().min(2).max(255),
@@ -50,6 +51,12 @@ const categorySchema = z.object({
 })
 
 export const productsRoutes = new Hono()
+
+productsRoutes.post('/counter',requireRole('admin','manager'),validate(counterQuery),async c=>{
+  const tenant=c.get('tenantId')
+  if(!tenant) return fail(c,403,'İşletme gerekli.')
+  return ok(c,await searchCounter(tenant,c.get('validatedBody') as z.infer<typeof counterQuery>))
+})
 
 const savePart = z.object({ revision:z.uuid().nullable(), part:partSchema.nullable() })
 productsRoutes.put('/:id/part',requireRole('admin','manager'),validate(savePart),async c=>{
@@ -176,6 +183,19 @@ productsRoutes.get('/', async (c) => {
 
 productsRoutes.get('/low-stock', async (c) => {
   const tenantId = c.get('tenantId')
+  if(c.req.query('preview')==='1'){
+    if(!tenantId) return fail(c,403,'İşletme gerekli.')
+    const balance=sql<number>`coalesce(sum(case when ${stockMovements.type}='out'
+      then -${stockMovements.qty} else ${stockMovements.qty} end),0)`.mapWith(Number)
+    return ok(c,await db.select({
+      id:products.id,name:products.name,unit:products.unit,status:products.status,
+      reorderPoint:products.reorderPoint,stock:balance,
+    }).from(products).leftJoin(stockMovements,and(eq(stockMovements.productId,products.id),
+      eq(stockMovements.tenantId,tenantId)))
+      .where(and(eq(products.tenantId,tenantId),eq(products.status,'active')))
+      .groupBy(products.id).having(sql`${balance}<=${products.reorderPoint}`)
+      .orderBy(products.id).limit(4))
+  }
   const result = await db
     .select()
     .from(products)

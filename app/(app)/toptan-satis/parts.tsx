@@ -1,37 +1,30 @@
 'use client'
 
-import {useState, useEffect, useRef, useMemo} from 'react'
+import {useState, useEffect, useRef} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {toast} from 'sonner'
 import {CarFront, MapPin, X} from 'lucide-react'
 import {api} from '@/lib/api/client'
 import type {Product} from '@/lib/data/products'
-import {blankPart, clearFilter, fits, key, offerCost, partSchema, type Part, type Filter, type Vehicle} from '@/lib/auto-parts'
+import {blankPart, clearFilter, key, offerCost, partSchema, type Part, type Filter, type Vehicle, type CounterResults} from '@/lib/auto-parts'
 import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 
 const field='w-full min-w-0 rounded-lg border bg-background px-2 py-2 text-sm'
 const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
-const compare=(a:string,b:string)=>a.localeCompare(b,'tr')
-export function VehicleFilters({vehicles,f,set}:{vehicles:Vehicle[];f:Filter;set:(v:Filter)=>void}) {
-  const {make,model}=f
-  const options=useMemo(()=>{
-    const list=(k:'make'|'model'|'engine')=>[...new Set(vehicles
-    .filter(v=>fits(v,{...clearFilter,make:k==='make'?'':make,model:k==='engine'?model:''}))
-    .map(v=>v[k]))].sort(compare).map(v=><option key={v}>{v}</option>)
-    return {make:list('make'),model:list('model'),engine:list('engine')}
-  },[vehicles,make,model])
+export function VehicleFilters({choices,f,set}:{choices:CounterResults['options'];f:Filter;set:(v:Filter)=>void}) {
+  const options=(k:keyof typeof choices)=>choices[k].map(v=><option key={v}>{v}</option>)
   return <details className="rounded-xl border p-3 text-sm" open={!!(f.make||f.model||f.engine||f.year||f.group||f.stock||f.critical)||undefined}>
     <summary className="cursor-pointer font-medium">Araç ve stok filtreleri</summary>
     <div className="mt-3 grid grid-cols-2 gap-2">
       <select className={field} aria-label="Araç markası" value={f.make} onChange={e=>set({...f,make:e.target.value,model:'',engine:''})}>
-        <option value="">Tüm markalar</option>{options.make}</select>
+        <option value="">Tüm markalar</option>{options('make')}</select>
       <select className={field} aria-label="Araç modeli" value={f.model} onChange={e=>set({...f,model:e.target.value,engine:''})}>
-        <option value="">Tüm modeller</option>{options.model}</select>
+        <option value="">Tüm modeller</option>{options('model')}</select>
       <Input aria-label="Model yılı" placeholder="Model yılı" inputMode="numeric" value={f.year}
         onChange={e=>set({...f,year:e.target.value.replace(/\D/g,'').slice(0,4)})}/>
       <select className={field} aria-label="Motor seçimi" value={f.engine} onChange={e=>set({...f,engine:e.target.value})}>
-        <option value="">Tüm motorlar</option>{options.engine}</select>
+        <option value="">Tüm motorlar</option>{options('engine')}</select>
       <label><input type="checkbox" checked={f.stock} onChange={e=>set({...f,stock:e.target.checked})}/> Stokta olanlar</label>
       <label><input type="checkbox" checked={f.critical} onChange={e=>set({...f,critical:e.target.checked})}/> Kritik stok</label>
     </div>

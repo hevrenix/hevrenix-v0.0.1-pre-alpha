@@ -2,10 +2,10 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { clearFilter, findParts, prepareParts } from '@/lib/auto-parts'
+import { useEffect, useRef, useState } from 'react'
+import { clearFilter, counterPageSize, type CounterResults } from '@/lib/auto-parts'
 import { PartDetails, PartEditor, VehicleFilters } from './parts'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api/client'
 import { factor, quote, standard, totals, type TradeData, type Unit } from '@/lib/trade'
 import { Operations, PriceEditor } from './operations'
@@ -15,7 +15,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAuth } from '@/hooks/use-auth'
 import { refreshTradeStore } from '@/hooks/use-erp-store'
-import { useProducts } from '@/hooks/queries/use-products'
 import { useCurrentAccounts } from '@/hooks/queries/use-current-accounts'
 import { useCreateInvoice, useInvoices } from '@/hooks/queries/use-invoices'
 import { invoiceTotals, type Invoice } from '@/lib/data/invoices'
@@ -34,7 +33,6 @@ export default function WholesalePage() {
 
 function Workspace() {
   const accounts = useCurrentAccounts()
-  const products = useProducts()
   const invoices = useInvoices()
   const create = useCreateInvoice()
   const cache = useQueryClient()
@@ -70,18 +68,31 @@ function Workspace() {
     window.addEventListener('keydown',focusSearch)
     return ()=>window.removeEventListener('keydown',focusSearch)
   },[])
-  const [limit,setLimit]=useState(40)
-  const catalog=useMemo(()=>products.data?.filter(p=>p.status==='active')??[],[products.data])
-  const index=useMemo(()=>prepareParts(catalog),[catalog])
-  const vehicles=useMemo(()=>catalog.flatMap(p=>p.part?.vehicles??[]),[catalog])
-  const matches=useMemo(()=>findParts(index,search,filter),[index,search,filter])
-  const partProduct=catalog.find(p=>p.id===partId)
+  const [page,setPage]=useState(0)
+  const [term,setTerm]=useState('')
+  const resultsBox=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    const timer=setTimeout(()=>setTerm(search),search?220:0)
+    return ()=>clearTimeout(timer)
+  },[search])
+  useEffect(()=>{resultsBox.current?.scrollTo(0,0)},[term,page,filter])
   const [days, setDays] = useState(30)
   const [cart, setCart] = useState<Record<string,number>>({})
+  const ids=[...new Set([...Object.keys(cart),edit,partId].filter(Boolean))]
+  const params={search:term,page,filter,ids}
+  const products=useQuery({
+    queryKey:['products','counter',params],
+    queryFn:({signal})=>api.post<CounterResults>('/products/counter',params,signal),
+    placeholderData:keepPreviousData,staleTime:0,gcTime:15000,retry:false,
+  })
+  const waiting=search!==term||products.isPlaceholderData
+  const matches=waiting?[]:products.data?.matches??[]
+  const catalog=[...new Map([...(products.data?.pinned??[]),...(products.data?.matches??[]).map(r=>r.p)].map(p=>[p.id,p])).values()]
+  const partProduct=catalog.find(p=>p.id===partId)
   const [note, setNote] = useState('')
   const today = todayTR()
   const due = termDate(today, days)
-  if ([accounts,products,invoices,trade].some(q => q.isError)) return (
+  if ([accounts,invoices,trade].some(q => q.isError)) return (
     <div className="p-6">Satış verileri alınamadı. <Button onClick={() => {
       void accounts.refetch()
       void products.refetch()
@@ -89,7 +100,7 @@ function Workspace() {
       void trade.refetch()
     }}>Tekrar dene</Button></div>
   )
-  if (!accounts.data || !products.data || !invoices.data || !trade.data) return <p className="p-6">Satış verileri yükleniyor…</p>
+  if (!accounts.data || !invoices.data || !trade.data) return <p className="p-6">Satış verileri yükleniyor…</p>
 
   const customers = accounts.data.filter(a => a.type === 'customer')
   const customer = customers.find(a => a.id === account)
@@ -159,6 +170,8 @@ function Workspace() {
   }
 
   function add(id:string) {
+    if(!Object.hasOwn(cart,id)&&Object.keys(cart).length>=500) return toast.error('Sepete en fazla 500 farklı ürün eklenebilir.')
+    setPage(0)
     setCart(prev => ({...prev,[id]: (prev[id] ?? 0)+1}))
     setSearch('')
   }
@@ -214,12 +227,19 @@ function Workspace() {
           <Link href="/urunler/yeni" className="text-sm text-primary">Yeni ürün ↗</Link></div>
         <div className="relative">
         <Search className="absolute left-3 top-3.5 size-5 text-muted-foreground"/>
-        <Input ref={input} className="h-12 rounded-xl bg-muted/40 pl-10 pr-14" aria-label="Ürün ara" placeholder="OEM, barkod, raf veya araç ve parça adı" value={search}
-          onChange={e => {setSearch(e.target.value);setLimit(40)}} onKeyDown={e => {
-            if(e.key==='Escape'){setSearch('');setLimit(40);return}
+        <Input ref={input} maxLength={160} className="h-12 rounded-xl bg-muted/40 pl-10 pr-14" aria-label="Ürün ara" placeholder="OEM, barkod, raf veya araç ve parça adı" value={search}
+          onChange={e => {setSearch(e.target.value);setPage(0)}} onKeyDown={async e => {
+            if(e.key==='Escape'){setSearch('');setPage(0);return}
             if (e.key !== 'Enter' || !search.trim()) return
-            const exact = matches.filter(({p}) => p.barcode === search.trim() || p.sku===search.trim())
-            const p = exact.length===1 ? exact[0].p : null
+            if(e.repeat||pending.current) return
+            let p=products.data?.exact
+            if(waiting||!products.data){
+              pending.current=true;setBusy(true)
+              try {
+                p=(await api.post<CounterResults>('/products/counter',{...params,search})).exact
+              } catch {return toast.error('Barkod sorgulanamadı. Tekrar deneyin.')}
+              finally {pending.current=false;setBusy(false);requestAnimationFrame(()=>input.current?.focus())}
+            }
             if(!p) return toast.info('Hızlı eklemek için tek bir tam barkod veya stok kodu girin.')
             if(!terms(p.id).special&&p.salePrice<=0) return toast.error('Satış fiyatı tanımlayın.')
             if (((cart[p.id] ?? 0)+1)*factor(unit(p.id),terms(p.id)) <= p.stock) add(p.id)
@@ -227,15 +247,16 @@ function Workspace() {
           }}/>
         <kbd className="pointer-events-none absolute right-3 top-3 rounded border bg-background px-2 py-0.5 text-xs text-muted-foreground">{search?'Esc':'F2'}</kbd>
         </div>
-        <VehicleFilters vehicles={vehicles} f={filter} set={v=>{setFilter(v);setLimit(40)}}/>
+        <VehicleFilters choices={products.data?.options??{make:[],model:[],engine:[]}} f={filter} set={v=>{setFilter(v);setPage(0)}}/>
         <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-          <span>{matches.length} sonuç · Yerel kayıtlar. Araç uyumunu satış öncesi doğrulayın.</span>
-          <button type="button" className="text-primary" onClick={()=>{setFilter(clearFilter);setSearch('');setLimit(40)}}>Sıfırla</button>
+          <span aria-live="polite">{waiting||products.isPending?'Katalog aranıyor…':products.isError?'Arama başarısız':(products.data?.total??0)+' sonuç'} · Araç uyumunu satış öncesi doğrulayın.</span>
+          <button type="button" className="text-primary" onClick={()=>{setFilter(clearFilter);setSearch('');setPage(0)}}>Sıfırla</button>
         </div>
         {partProduct && <PartEditor key={partId} p={partProduct} close={()=>setPartId('')}/>}
-        <div className="max-h-[55vh] space-y-2 overflow-auto">
-          {!matches.length && <p className="text-sm text-muted-foreground">Eşleşen aktif ürün yok.</p>}
-          {matches.slice(0,limit).map(({p,matched,rank,vehicleSearch,year}) => <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm hover:border-teal-500/60 focus-within:border-teal-500">
+        {products.isError&&<Button variant="outline" onClick={()=>void products.refetch()}>Kataloğu yeniden yükle</Button>}
+        <div ref={resultsBox} className="max-h-[55vh] space-y-2 overflow-auto">
+          {!waiting&&products.isSuccess&&!matches.length && <p className="text-sm text-muted-foreground">Eşleşen aktif ürün yok.</p>}
+          {matches.map(({p,matched,rank,vehicleSearch,year}) => <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm hover:border-teal-500/60 focus-within:border-teal-500">
             <div className="min-w-32 flex-1 break-words"><div className="font-semibold">{p.name}</div>
               <span className="font-mono text-xs text-muted-foreground">{p.sku}</span>
               {rank===0&&<span className="ml-2 text-xs font-medium text-teal-700 dark:text-teal-300">Tam kod</span>}
@@ -247,26 +268,36 @@ function Workspace() {
             <PartDetails p={p} matched={matched} edit={()=>setPartId(p.id)} showGroup={()=>{
               if(vehicleSearch&&matched.length>1&&search.trim()) return toast.info('Muadiller için araç ve motor seçimini daraltın.')
               const v=vehicleSearch&&matched.length===1?matched[0]:undefined
-              setSearch('');setLimit(40);setFilter({...filter,...(v?{make:v.make,model:v.model,engine:v.engine,year}:{}),group:p.part!.group})
+              setSearch('');setPage(0);setFilter({...filter,...(v?{make:v.make,model:v.model,engine:v.engine,year}:{}),group:p.part!.group})
             }}/>
           </div>)}
-          {matches.length>limit && <Button variant="ghost" onClick={()=>setLimit(limit+40)}>Daha fazla göster</Button>}
         </div>
+        {(page>0||(products.data?.total??0)>counterPageSize)&&<div className="flex items-center justify-between text-sm">
+          <Button variant="outline" size="sm" disabled={waiting||page===0} onClick={()=>setPage(page-1)}>Önceki</Button>
+          <span>Sayfa {page+1} / {Math.max(1,Math.ceil((products.data?.total??0)/counterPageSize))}</span>
+          <Button variant="outline" size="sm" disabled={waiting||(page+1)*counterPageSize>=(products.data?.total??0)} onClick={()=>setPage(page+1)}>Sonraki</Button>
+        </div>}
         {customer && editing && <PriceEditor key={customer.id+':'+edit} product={editing} customerId={customer.id}
           initial={terms(edit)} busy={busy} run={run}/>}
         <p className="text-xs text-muted-foreground">Fiyatlar KDV hariçtir. Müşteri seçip Koşullar ile ambalaj ve fiyat tanımlayın. Tek depo için toplam stok gösterilir.</p>
       </section>
       <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold"><ShoppingBasket className="size-5"/>Vadeli satış <span className="rounded-full bg-muted px-2 py-1 text-xs">{selected.length} kalem</span></h2>
-          {last && <Button variant="outline" size="sm" disabled={!!Object.keys(cart).length} onClick={()=>{
-            const copy = repeatSale(last,new Set(catalog.map(p=>p.id)))
+          {last && <Button variant="outline" size="sm" disabled={!!Object.keys(cart).length} onClick={async()=>{
+            const previous=last.lines.flatMap(l=>l.productId?[l.productId]:[])
+            setBusy(true)
+            let rows
+            try {rows=await api.post<CounterResults>('/products/counter',{...params,ids:[...new Set(previous)]})}
+            catch {return toast.error('Önceki satışın ürünleri alınamadı.')}
+            finally {setBusy(false)}
+            const copy = repeatSale(last,new Set(rows.pinned.map(p=>p.id)))
             if (!copy) return toast.error('Önceki satışta katalogda bulunmayan ürün var.')
             if (Object.values(copy).some(n=>!Number.isInteger(n))) return toast.error('Kesirli miktar için standart faturayı kullanın.')
             setUnits({}); setChoices({}); setCart(copy)
             toast.success('Güncel fiyatlarla eklendi. Miktarları kontrol edin.')
           }}><RotateCcw/>Son satışı tekrarla</Button>}</div>
         {!selected.length && <p className="text-sm text-muted-foreground">Sepete ürün ekleyerek başlayın.</p>}
-        {missing && <Button variant="outline" onClick={()=>{setCart({});setChoices({})}}>Pasif ürün var · Sepeti temizle</Button>}
+        {missing && products.isSuccess&&!waiting&&<Button variant="outline" onClick={()=>{setCart({});setChoices({})}}>Pasif ürün var · Sepeti temizle</Button>}
         {selected.map((p,i)=><div key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
           <div className="w-full">{p.name}<p className="text-xs text-muted-foreground">{items[i].quantity} {p.unit} × {money(items[i].price/100)} · KDV %{p.taxRate}</p>
             {items[i].quantity>p.stock && <p className="text-destructive">Stok yetersiz</p>}</div>

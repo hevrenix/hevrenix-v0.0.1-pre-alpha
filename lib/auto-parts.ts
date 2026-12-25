@@ -33,6 +33,14 @@ export const offerCost=(o:Part['offers'][number])=>Math.round(o.price*(o.currenc
 
 export type Filter = {make:string;model:string;engine:string;year:string;group:string;stock:boolean;critical:boolean}
 export const clearFilter:Filter={make:'',model:'',engine:'',year:'',group:'',stock:false,critical:false}
+export const counterPageSize=40
+export type CounterResults={
+  matches:ReturnType<typeof findParts>
+  total:number
+  pinned:Product[]
+  options:Record<'make'|'model'|'engine',string[]>
+  exact:Product|null
+}
 export function fits(v:Vehicle,f:Filter) {
   return (!f.make||key(v.make)===key(f.make)) && (!f.model||key(v.model)===key(f.model))
     && (!f.engine||key(v.engine)===key(f.engine)) && (!f.year||(Number(f.year)>=v.from&&Number(f.year)<=v.to))

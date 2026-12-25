@@ -43,6 +43,7 @@ async function main() {
     await call('/wholesale',{},403)
   await call('/products', {},403)
   await call('/products/import-prices',[],403)
+  await call('/products/counter',{},403)
   await call('/invoices', {},403)
   const rotate = () => app.request('/api/auth/refresh',{method:'POST', headers:{'x-refresh-token':refresh}})
   const responses = await Promise.all([rotate(), rotate()])

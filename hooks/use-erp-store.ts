@@ -1002,11 +1002,11 @@ function getStatementByAccountId(
   })
 }
 
-export function useErpCollections() {
+export function useErpCollections(loadProducts=true) {
   const state = useSyncExternalStore(subscribe, () => storeState, () => initialState)
   const session = getSessionSignal()
   const queryClient = useQueryClient()
-  const { data: queryProducts = initialProducts, isLoading: productsLoading } = useProducts()
+  const { data: queryProducts = initialProducts, isLoading: productsLoading } = useProducts(loadProducts)
   const { data: queryInvoices = initialInvoices, isLoading: invoicesLoading } = useInvoices()
   const {
     data: queryCurrentAccounts = initialCurrentAccounts,
