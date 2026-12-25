@@ -51,7 +51,7 @@ export const rateLimitMiddleware = createMiddleware(async (c, next) => {
   // Checking or ending a session must work even when a dashboard refresh fills the data quota.
   const scope = c.req.path === '/api/auth/me' ? 'session'
     : c.req.path === '/api/auth/logout' ? 'logout'
-    : c.req.path === '/api/products/counter' ? 'counter' : 'data'
+    : ['/api/products/counter','/api/wholesale/lookup'].includes(c.req.path) ? 'counter' : 'data'
   const key = `${scope}:${identity}`
   const success = await allowRequest(key)
   if (!success) return fail(c, 429, 'Too many requests')

@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useAuth } from '@/hooks/use-auth'
 import { useRealtime } from '@/hooks/use-realtime'
+import {isStaff} from '@/lib/roles'
+import {StaffDesk} from '@/components/modules/staff-desk'
 
 export default function AppLayout({
   children,
@@ -16,7 +18,7 @@ export default function AppLayout({
 }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { isAuthenticated, isReady } = useAuth()
+  const { isAuthenticated, isReady,currentUser } = useAuth()
   useRealtime()
 
   useEffect(() => {
@@ -39,6 +41,7 @@ export default function AppLayout({
     )
   }
 
+  if(currentUser&&isStaff(currentUser.role)) return <StaffDesk key={currentUser.id} role={currentUser.role}/>
   return (
     <SidebarProvider>
       <CrmSidebar />

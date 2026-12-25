@@ -1,4 +1,5 @@
 'use client'
+import {accountRoles,roleLabels,isStaff,duties,type AccountRole} from '@/lib/roles'
 
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
@@ -50,7 +51,7 @@ type ManagedUser = {
   id: string
   name: string
   email: string
-  role: 'admin' | 'manager' | 'sales'
+  role: AccountRole
   active: boolean
 }
 
@@ -1019,7 +1020,7 @@ export function SettingsPageClient() {
                       <TableCell className="text-muted-foreground">{user.email}</TableCell>
                       <TableCell>
                         <Badge variant={user.role === 'admin' ? 'success' : user.role === 'manager' ? 'info' : 'secondary'}>
-                          {user.role}
+                          {roleLabels[user.role]}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -1112,11 +1113,10 @@ export function SettingsPageClient() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="admin">admin</SelectItem>
-                  <SelectItem value="manager">manager</SelectItem>
-                  <SelectItem value="sales">sales</SelectItem>
+                  {accountRoles.map(role=><SelectItem key={role} value={role}>{roleLabels[role]}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {isStaff(userForm.role)&&<p className="text-sm text-muted-foreground">{duties[userForm.role]}</p>}
             </Field>
             {editingUserId ? (
               <div className="flex items-center justify-between rounded-lg border p-3">

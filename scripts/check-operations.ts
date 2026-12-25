@@ -23,6 +23,18 @@ async function main() {
   }
   const admin = await call('/auth/login',{email:'admin@demo.com',password:'demo123',tenantSlug:'demo'})
   token = admin.token
+  const sessions:Record<string,string>={}
+  for(const role of ['counter','cashier','warehouse']){
+    const credentials={email:role+'@example.test',password:'Local test only 4321'}
+    await call('/users',{...credentials,role,name:'Test '+role},201)
+    const login=await call('/auth/login',{...credentials,tenantSlug:'demo'})
+    sessions[role]=login.token
+    token=login.token
+    assert.equal((await call('/auth/me')).role,role)
+    for(const path of ['/users','/products','/finance/accounts','/invoices','/wholesale','/reports/sales-ledger'])
+      await call(path,undefined,403)
+    token=admin.token
+  }
   const [product] = await sql`select id,tenant_id from products where sku='TT-100'`
   const productId = product.id
   const [cashAccount] = await sql`select id from finance_accounts where tenant_id=${product.tenant_id} and currency='TRY' and type='cash' and active limit 1`
@@ -126,20 +138,47 @@ async function main() {
   await call('/wholesale',{...order,items:[{...item,price:1}]},409)
   await call('/wholesale',{...order,items:[{...item,partRevision:crypto.randomUUID()}]},409)
   await call('/wholesale',{...order,items:[{...item,vehicleIndex:1}]},409)
+  token=sessions.counter
+  const desk=await call('/wholesale/work')
+  assert(desk.customers.some((c:{id:string})=>c.id===customerId))
+  const lookup=await call('/wholesale/lookup',{customerId,search:'TT-100',page:0})
+  assert.equal(lookup.items[0].partRevision,revision)
+  assert(!('costPrice' in lookup.items[0])&&!('offers' in lookup.items[0]))
+  await call('/wholesale',{...order,dueDate:'2099-01-01'},403)
+  await call('/wholesale',{kind:'price',customerId,productId,terms:lookup.items[0].terms},403)
   const [{id:invoice},retry]=await Promise.all([call('/wholesale',order),call('/wholesale',order)])
+  token=admin.token
   assert.equal(invoice,retry.id)
   await sql`update products set part=null where id=${productId}`
   assert.equal(await stock(),startQty-4)
   assert.equal((await counter('TT-100')).exact.stock,first.pinned[0].stock-4)
   await call('/invoices/'+invoice+'/status',{status:'paid',financeAccountId:cashAccount.id},409,'PUT')
   const pay={kind:'payment',invoice,account:cashAccount.id,requestId:crypto.randomUUID(),revision:0,amount:5000}
-  await Promise.all([call('/wholesale',pay),call('/wholesale',pay)])
+  token=sessions.counter
+  await call('/wholesale',pay,403)
+  token=sessions.cashier
+  await call('/wholesale',order,403)
+  const cashWork=await call('/wholesale/work?q='+invoice)
+  assert.equal(cashWork.jobs[0].balance,7387)
+  assert(!('lines' in cashWork.jobs[0]))
+  const paid=await Promise.all([call('/wholesale',pay),call('/wholesale',pay)])
+  assert.deepEqual(paid,[{id:invoice},{id:invoice}])
   await call('/wholesale',{...pay,requestId:crypto.randomUUID(),revision:1,amount:2388},409)
   const move=(kind:string,revision:number)=>({kind,revision,invoice,note:'Test',requestId:crypto.randomUUID()})
+  await call('/wholesale',move('ship',1),403)
+  token=sessions.warehouse
+  await call('/wholesale',pay,403)
+  await call('/wholesale/lookup',{customerId,search:'TT-100',page:0},403)
+  const warehouse=await call('/wholesale/work?q='+invoice)
+  assert.equal(warehouse.jobs[0].lines[0].shelf,'B-21')
+  assert(!('balance' in warehouse.jobs[0])&&!('state' in warehouse.jobs[0]))
   await call('/wholesale',move('deliver',1),409)
   await call('/wholesale',move('ship',1))
   await call('/wholesale',move('deliver',2))
   const back={...move('return',3),productId,quantity:2}
+  await call('/wholesale',back,403)
+  token=admin.token
+  console.log('Staff role isolation, sale, cash receipt and warehouse handoff OK')
   await call('/wholesale',back,409)
   assert.equal(await stock(),startQty-4)
   await call('/wholesale',{...back,account:cashAccount.id})

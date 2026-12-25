@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { api, getSessionSignal, setApiSession } from '@/lib/api/client'
+import {isRole,type AccountRole} from '@/lib/roles'
 
 export type DemoUser = {
   id: string
   name: string
   email: string
-  role: 'admin' | 'manager' | 'sales'
+  role: AccountRole
   tenantId: string
   initials: string
 }
@@ -32,7 +33,7 @@ function mapUser(payload: unknown): DemoUser | null {
     typeof id !== 'string' || !id.trim() ||
     typeof email !== 'string' || !email.trim() ||
     typeof tenantId !== 'string' || !tenantId.trim() ||
-    (role !== 'admin' && role !== 'manager' && role !== 'sales')
+    !isRole(role)
   ) {
     return null
   }

@@ -4,8 +4,10 @@ test('manager creates a wholesale draft only for available quantities', async ({
   await page.goto('/login')
   await page.getByLabel(/e-posta/i).fill('admin@demo.com')
   await page.getByLabel('Şifre').fill('demo123')
+  const dashboardProducts=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/products'&&r.request().method()==='GET')
   await page.getByRole('button',{name:'Giriş yap'}).click()
   await expect(page.getByRole('heading',{ name:'Genel Bakış' })).toBeVisible()
+  await dashboardProducts
   const fullRequests:string[]=[]
   page.on('request',req=>{
     if(new URL(req.url()).pathname==='/api/products'&&req.method()==='GET') fullRequests.push(req.url())

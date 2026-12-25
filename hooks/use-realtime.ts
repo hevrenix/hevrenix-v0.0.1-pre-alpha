@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/use-auth'
+import {isStaff} from '@/lib/roles'
 
 type RealtimePayload = {
   event?: string
@@ -26,10 +27,10 @@ function resolveRealtimeUrl() {
 
 export function useRealtime() {
   const queryClient = useQueryClient()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated,currentUser } = useAuth()
 
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated||isStaff(currentUser?.role)) return
     const url = resolveRealtimeUrl()
     if (!url) {
       return
@@ -63,5 +64,5 @@ export function useRealtime() {
       ws.onmessage = null
       ws.close()
     }
-  }, [isAuthenticated, queryClient])
+  }, [isAuthenticated, currentUser?.role, queryClient])
 }

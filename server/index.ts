@@ -10,6 +10,7 @@ import { app } from './app'
 import { db } from './db/client'
 import { invoices, users } from './db/schema'
 import { activeSession } from './middleware/auth'
+import {isStaff} from '../lib/roles'
 import { validateAuthConfig } from './lib/auth'
 import { validateAppOrigin } from './lib/request'
 import { eventBus } from './lib/event-bus'
@@ -140,7 +141,7 @@ async function authorizeUpgrade(req: IncomingMessage) {
 
   try {
     const user = await activeSession(token)
-    return user ? {id:user.id, token} : null
+    return user&&!isStaff(user.role) ? {id:user.id, token} : null
   } catch {
     return null
   }

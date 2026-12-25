@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { wholesaleRoutes } from './routes/wholesale'
+import {isStaff} from '../lib/roles'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
@@ -72,6 +73,14 @@ app.route('/auth', authRoutes)
 
 app.use('*', authMiddleware)
 app.use('*', tenantMiddleware)
+app.use('*',async(c,next)=>{
+  if(isStaff(c.get('user')?.role)){
+    const route=c.req.method+' '+c.req.path
+    if(!['GET /api/wholesale/work','POST /api/wholesale/lookup','POST /api/wholesale'].includes(route))
+      return c.json({error:'Bu işlem için yetkiniz yok.'},403)
+  }
+  await next()
+})
 app.route('/audit-logs', auditRoutes)
 app.route('/products', productsRoutes)
 app.route('/invoices', invoicesRoutes)

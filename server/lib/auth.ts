@@ -4,13 +4,14 @@ import { SignJWT, jwtVerify } from 'jose'
 import { getCookie } from 'hono/cookie'
 import type { Context } from 'hono'
 import { z } from 'zod'
+import {isRole} from '../../lib/roles'
 
 const encoder = new TextEncoder()
 
-export const accountRoles = ['admin', 'manager', 'sales'] as const
+export {accountRoles} from '../../lib/roles'
 
 export function hasAccountRole(role: string) {
-  return accountRoles.some(allowed => allowed === role)
+  return isRole(role)
 }
 
 export function validateAuthConfig() {

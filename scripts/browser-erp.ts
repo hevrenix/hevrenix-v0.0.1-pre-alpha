@@ -48,6 +48,52 @@ async function main() {
       if (response.status() === 429) throttled.push(new URL(response.url()).pathname)
     })
     const page = await context.newPage()
+    if(process.argv[2]==='staff'){
+      let invoice=''
+      for(const [role,title] of [['counter','Tezgahtar'],['cashier','Kasiyer'],['warehouse','Depo personeli']]){
+        const desk=await browser.newPage({viewport:{width:390,height:844}})
+        desk.setDefaultTimeout(9000)
+        desk.on('dialog',d=>d.accept())
+        await desk.goto('http://127.0.0.1:'+bound.port+'/login')
+        await desk.getByLabel('E-posta').fill(role+'@example.test')
+        await desk.getByLabel('Şifre').fill('Local test only 4321')
+        await desk.getByRole('button',{name:'Giriş yap'}).click()
+        await desk.getByRole('heading',{name:title,exact:true}).waitFor()
+        assert.equal(await desk.getByRole('link',{name:'Muhasebe'}).count(),0)
+        if(role==='counter'){
+          await desk.getByLabel('Müşteri').selectOption({index:1})
+          await desk.getByLabel('Ara',{exact:true}).fill('UI-100')
+          await desk.getByLabel('UI-100 ekle').click()
+          await desk.getByRole('button',{name:'Satışı onayla'}).click()
+          const receipt=await desk.getByText(/Satış kaydedildi/).innerText()
+          invoice=receipt.split(' · ')[0]
+          assert(invoice.startsWith('FT'))
+        }else{
+          await desk.getByLabel('Ara',{exact:true}).fill(invoice)
+          const form=desk.locator('form').filter({hasText:invoice})
+          if(role==='cashier'){
+            await form.getByLabel('TL kasası').selectOption({index:1})
+            await form.getByLabel('Tahsilat tutarı').fill('10,50')
+            await form.getByRole('button',{name:'Tahsilatı kaydet'}).click()
+            await desk.getByText(/İşlem kaydedildi/).waitFor()
+            await form.getByText(/40,80/).waitFor()
+          }else{
+            await form.getByLabel('İşlem notu').fill('Test sevk')
+            await form.getByRole('button',{name:'Sevk et'}).click()
+            await form.getByRole('button',{name:'Teslim edildi'}).waitFor()
+            await form.getByLabel('İşlem notu').fill('Test teslim')
+            await form.getByRole('button',{name:'Teslim edildi'}).click()
+            await form.waitFor({state:'hidden'})
+          }
+        }
+        assert(await desk.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await desk.getByRole('button',{name:'Çıkış yap'}).click()
+        await desk.waitForURL('**/login')
+        await desk.close()
+      }
+      console.log('Mobile staff sale, partial payment, shipment and delivery OK')
+      return
+    }
     page.setDefaultTimeout(9000)
     page.on('pageerror', error => console.error(error.message))
     if (process.argv[2] === 'documents') {

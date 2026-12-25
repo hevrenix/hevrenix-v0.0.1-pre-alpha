@@ -54,7 +54,7 @@ try {
       select 'DOC-OTHER', tenant_id, 'INV-OTHER', name from products where sku='INV-001'`
     run('scripts/browser-erp.ts','documents')
     run('scripts/browser-erp.ts')
-    for (const scenario of ['sales', 'crm', 'security']) run('scripts/browser-erp.ts', scenario)
+    for (const scenario of ['sales', 'crm', 'security','staff']) run('scripts/browser-erp.ts', scenario)
   }
 } catch (error) {
   if (!started) {

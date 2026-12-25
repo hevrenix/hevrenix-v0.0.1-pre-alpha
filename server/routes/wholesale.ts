@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import {allowsAction,isStaff,staffRoles} from '../../lib/roles'
+import {workRoutes} from './work'
 import { HTTPException } from 'hono/http-exception'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -40,8 +42,8 @@ const action = z.discriminatedUnion('kind',[
 function conflict(message:string):never { throw new HTTPException(409,{message}) }
 
 export const wholesaleRoutes = new Hono()
-wholesaleRoutes.use('*',requireRole('admin','manager'))
-wholesaleRoutes.get('/',async c=>{
+wholesaleRoutes.route('/',workRoutes)
+wholesaleRoutes.get('/',requireRole('admin','manager'),async c=>{
   const tenant = c.get('tenantId')
   if (!tenant) return fail(c,403,'Tenant scope required')
   const [rules,accounts,costs] = await Promise.all([
@@ -56,11 +58,15 @@ wholesaleRoutes.get('/',async c=>{
   return ok(c,{rules,accounts,costs})
 })
 
-wholesaleRoutes.post('/',validate(action),async c=>{
+wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(action),async c=>{
   const tenant = c.get('tenantId')
   const author = c.get('user')?.id
   if (!tenant || !author) return fail(c,403,'Tenant scope required')
   const body = c.get('validatedBody') as z.infer<typeof action>
+  const role=c.get('user')?.role??''
+  if(!allowsAction(role,body.kind)) return fail(c,403,'Bu işlem için yetkiniz yok.')
+  if(role==='counter'&&body.kind==='sale'&&body.dueDate!==body.issueDate)
+    return fail(c,403,'Vade tanımlamak için yönetici gerekli.')
   const result = await saveDocument(async tx=>{
     await tx.execute(sql`select id from tenants where id=${tenant} for update`)
     const date = istanbulDate()
@@ -169,7 +175,7 @@ wholesaleRoutes.post('/',validate(action),async c=>{
       if (!('account' in body) || !body.account) conflict('Para iadesi için ödeme hesabı seçin.')
       const [account] = await tx.select().from(financeAccounts).where(and(eq(financeAccounts.id,body.account),
         eq(financeAccounts.tenantId,tenant),eq(financeAccounts.currency,'TRY'),eq(financeAccounts.active,true))).for('share')
-      if (!account) conflict('Aktif TL hesabı seçin.')
+      if (!account||role==='cashier'&&account.type!=='cash') conflict('Yetkili olduğunuz aktif TL hesabını seçin.')
       movement.account=account.id
       const category = movement.cash>0 ? 'Tahsilat' : 'Satış iadesi'
       await tx.insert(transactions).values({id:'W'+crypto.randomUUID().replaceAll('-','').slice(0,19),
@@ -187,5 +193,5 @@ wholesaleRoutes.post('/',validate(action),async c=>{
     .map(key=>invalidate(tenantCachePattern(key,tenant))))
   if (!result.repeated) await audit({userId:author,action:'create',entity:'wholesale',entityId:result.id,
     newValues:body,ip:clientAddress(c)})
-  return ok(c,result)
+  return ok(c,isStaff(role)?{id:result.id}:result)
 })
