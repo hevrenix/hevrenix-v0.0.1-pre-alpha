@@ -133,6 +133,7 @@ export const productCategories = pgTable(
 export const products = pgTable(
   'products',
   {
+    part: jsonb('part').$type<import('../../lib/auto-parts').PartRecord>(),
     id: varchar('id', { length: 20 }).primaryKey(),
     tenantId: uuid('tenant_id').references(() => tenants.id),
     name: varchar('name', { length: 255 }).notNull(),

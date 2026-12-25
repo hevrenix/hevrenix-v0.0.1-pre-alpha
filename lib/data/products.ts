@@ -13,6 +13,7 @@ export const productStatusMeta: Record<
 }
 
 export type Product = {
+  part?: import('../auto-parts').PartRecord | null
   id: string
   name: string
   sku: string

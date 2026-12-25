@@ -74,7 +74,13 @@ function Order({sale,data,busy,run}:Props & {sale:Invoice;data:TradeData}) {
     </div>
     {state.items.map(item=><p key={item.id}>{sale.lines.find(l=>l.productId===item.id)?.product} · {item.count}
       {' '}{item.unit==='box'?'koli':item.unit==='pack'?'paket':'birim'} · {item.quantity} birim × {amount(item.price)}
-      {' · İade '}{state.returned[item.id]??0}</p>)}
+      {' · İade '}{state.returned[item.id]??0}
+      {item.part&&<span className="mt-1 block break-words rounded-lg bg-muted/50 p-3 text-xs">
+        <strong>Satış anındaki kayıt</strong> · {[item.part.sku,item.part.brand,item.part.makerCode,...item.part.oem].filter(Boolean).join(' · ')}
+        {item.part.shelf&&' · Raf '+item.part.shelf}{item.part.warranty>0&&' · '+item.part.warranty+' ay garanti'}
+        <span className="mt-1 block">{item.part.vehicle?
+          [item.part.vehicle.make,item.part.vehicle.model,item.part.vehicle.engine,item.part.vehicle.from+'–'+item.part.vehicle.to,item.part.vehicle.source].join(' · '):'Araç seçilmedi'}</span>
+      </span>}</p>)}
     {state.gross>0 && <form className="space-y-3" onSubmit={async e=>{
       e.preventDefault()
       if (disabled) return

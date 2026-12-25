@@ -30,6 +30,7 @@ const action = z.discriminatedUnion('kind',[
   z.object({...request,kind:z.literal('sale'),customerId:id,issueDate:z.iso.date(),dueDate:z.iso.date(),
     note:z.string().trim().max(500),items:z.array(z.object({
       id,unit:z.enum(['base','pack','box']),count:qty,quantity:qty,price:cents,tax:z.number().int().min(0).max(10000),
+      partRevision:z.uuid().nullable().optional(),vehicleIndex:z.number().int().min(0).max(79).optional(),
     })).min(1).max(500)}),
   z.object({...change,kind:z.literal('payment'),amount:cents,account:id}),
   z.object({...change,kind:z.literal('return'),productId:id,quantity:qty,account:id.optional(),note}),
@@ -93,7 +94,17 @@ wholesaleRoutes.post('/',validate(action),async c=>{
       if (body.issueDate !== date || body.dueDate < date) conflict('Satış tarihini ve vadeyi yenileyin.')
       const prices = await tx.select().from(wholesalePrices).where(and(eq(wholesalePrices.tenantId,tenant),
         eq(wholesalePrices.customerId,customer.id),inArray(wholesalePrices.productId,ids)))
-      const lines = salesLines.safeParse(body.items.map(item=>{
+      const items=body.items.map(({partRevision,vehicleIndex,...item})=>{
+        const p=catalog.find(row=>row.id===item.id)!
+        const part=p.part
+        const vehicle=vehicleIndex===undefined?undefined:part?.vehicles[vehicleIndex]
+        if ((part?.revision??null)!==(partRevision??null)||vehicleIndex!==undefined&&!vehicle)
+          conflict('Parça kartı değişti. Aracı ve parça kodunu yeniden kontrol edin.')
+        if (!part) return item
+        const {makerCode,oem,shelf,warranty}=part
+        return {...item,part:{sku:p.sku,brand:p.brand??'',makerCode,oem,shelf,warranty,vehicle}}
+      })
+      const lines = salesLines.safeParse(items.map(item=>{
         const p = catalog.find(row=>row.id===item.id)!
         const rule = prices.find(row=>row.productId===item.id)?.terms ?? standard
         const current = quote(item.id, Math.round(Number(p.salePrice)*100),Math.round(Number(p.taxRate)*100),rule,item.count,item.unit)
@@ -106,7 +117,7 @@ wholesaleRoutes.post('/',validate(action),async c=>{
       const draft = await createDraft(tx,tenant,{currentAccountId:customer.id,customer:customer.name,
         issueDate:date,dueDate:body.dueDate,note:body.note,createdBy:author},lines.data)
       if (!draft.ok) conflict('Satış deposunda yeterli stok yok.')
-      const wholesale:WholesaleState = {...sum,requestId:body.requestId,fingerprint,items:body.items,
+      const wholesale:WholesaleState = {...sum,requestId:body.requestId,fingerprint,items,
         stage:'ready',returned:{},movements:[],received:0}
       await tx.update(invoices).set({wholesale,status:'sent'}).where(and(eq(invoices.tenantId,tenant),eq(invoices.id,draft.invoiceId)))
       return {id:draft.invoiceId}

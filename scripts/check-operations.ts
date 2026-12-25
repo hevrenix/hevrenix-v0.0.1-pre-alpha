@@ -96,12 +96,19 @@ async function main() {
   const startQty=await stock()
   await call('/wholesale',{kind:'price',customerId,productId,
     terms:{pack:2,box:2,special:1800,dealer:1000,minimum:4,volume:500}})
-  const item={id:productId,count:1,unit:'box',quantity:4,price:1539,tax:2000}
+  const revision=crypto.randomUUID()
+  const vehicle={make:'Test',model:'A',engine:'1.3',from:2015,to:2019,source:'Test data'}
+  const card={revision,vehicles:[vehicle],shelf:'B-21',group:'G',oem:['OEM1'],makerCode:'M',warranty:12,offers:[]}
+  await sql`update products set part=${JSON.stringify(card)}::jsonb where id=${productId}`
+  const item={id:productId,count:1,unit:'box',quantity:4,price:1539,tax:2000,partRevision:revision,vehicleIndex:0}
   const order={kind:'sale',requestId:crypto.randomUUID(),customerId,items:[item],
     issueDate:istanbulDate(),dueDate:istanbulDate(),note:'Sevkiyat testi'}
   await call('/wholesale',{...order,items:[{...item,price:1}]},409)
+  await call('/wholesale',{...order,items:[{...item,partRevision:crypto.randomUUID()}]},409)
+  await call('/wholesale',{...order,items:[{...item,vehicleIndex:1}]},409)
   const [{id:invoice},retry]=await Promise.all([call('/wholesale',order),call('/wholesale',order)])
   assert.equal(invoice,retry.id)
+  await sql`update products set part=null where id=${productId}`
   assert.equal(await stock(),startQty-4)
   await call('/invoices/'+invoice+'/status',{status:'paid',financeAccountId:cashAccount.id},409,'PUT')
   const pay={kind:'payment',invoice,account:cashAccount.id,requestId:crypto.randomUUID(),revision:0,amount:5000}
@@ -121,6 +128,10 @@ async function main() {
   assert.equal(doc.wholesale.gross,3694)
   assert.equal(doc.wholesale.received,3694)
   assert.equal(doc.wholesale.stage,'delivered')
+  const snapshot=doc.wholesale.items[0].part
+  assert.deepEqual(snapshot.vehicle,vehicle)
+  assert.equal(snapshot.shelf,'B-21')
+  assert.equal('offers' in snapshot,false)
   const source:Source=(await call('/reports/sales-ledger')).find((s:Source)=>s.id===invoice)
   const posting=salesLedger([source])
   assert.equal(source.payments.length,2)

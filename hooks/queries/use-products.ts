@@ -11,6 +11,7 @@ function asRecord(value: unknown) {
 function mapProduct(item: unknown): Product {
   const raw = asRecord(item)
   return {
+    part: raw.part as Product['part'],
     id: String(raw.id ?? ''),
     name: String(raw.name ?? ''),
     sku: String(raw.sku ?? ''),

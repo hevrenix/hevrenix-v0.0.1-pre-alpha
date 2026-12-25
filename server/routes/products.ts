@@ -1,4 +1,5 @@
 import { productImport } from '../../lib/product-import'
+import { partSchema } from '../../lib/auto-parts'
 import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm'
@@ -49,6 +50,24 @@ const categorySchema = z.object({
 })
 
 export const productsRoutes = new Hono()
+
+const savePart = z.object({ revision:z.uuid().nullable(), part:partSchema.nullable() })
+productsRoutes.put('/:id/part',requireRole('admin','manager'),validate(savePart),async c=>{
+  const tenant = c.get('tenantId')
+  if (!tenant) return fail(c,403,'İşletme gerekli.')
+  const id=c.req.param('id')
+  const {part,revision}=c.get('validatedBody') as z.infer<typeof savePart>
+  const [row]=await db.update(products).set({
+    part:part?{...part,revision:randomUUID()}:null, updatedAt:new Date(),
+  }).where(and(eq(products.id,id),eq(products.tenantId,tenant),eq(products.status,'active'),
+    sql`(${products.part}->>'revision') is not distinct from ${revision}::text`))
+    .returning({part:products.part})
+  if (!row) return fail(c,409,'Kart değişmiş veya kullanılamıyor. Sayfayı yenileyin.')
+  await invalidate(tenantCachePattern('products:list',tenant))
+  await audit({userId:c.get('user')?.id,action:'update',entity:'product',entityId:id,
+    newValues:{part:row.part},ip:clientAddress(c)})
+  return ok(c,row)
+})
 
 async function resolveCategoryId(
   input?: string | null,

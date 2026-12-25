@@ -99,6 +99,13 @@
       "when": 1798220000000,
       "tag": "0013_wholesale",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798220000001,
+      "tag": "0014_auto_parts",
+      "breakpoints": true
     }
   ]
 }

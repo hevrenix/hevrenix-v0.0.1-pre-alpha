@@ -9,6 +9,7 @@ export type Terms = {
 export const standard: Terms = { pack:1, box:1, special:null, dealer:0, minimum:0, volume:0 }
 export type Unit = 'base' | 'pack' | 'box'
 export type TradeItem = {
+  part?:{sku:string;brand:string;makerCode:string;oem:string[];shelf:string;warranty:number;vehicle?:import('./auto-parts').Vehicle}
   id:string
   unit:Unit
   count:number

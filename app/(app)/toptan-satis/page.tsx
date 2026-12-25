@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { clearFilter, findParts, prepareParts } from '@/lib/auto-parts'
+import { PartDetails, PartEditor, VehicleFilters } from './parts'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api/client'
 import { factor, quote, standard, totals, type TradeData, type Unit } from '@/lib/trade'
 import { Operations, PriceEditor } from './operations'
-import { ArrowUpRight, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Plus, RotateCcw, Trash2, Search, ShoppingBasket } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +55,27 @@ function Workspace() {
   const router = useRouter()
   const [account, setAccount] = useState('')
   const [search, setSearch] = useState('')
+  const [filter,setFilter]=useState(clearFilter)
+  const [partId,setPartId]=useState('')
+  const input=useRef<HTMLInputElement>(null)
+  const [choices,setChoices]=useState<Record<string,string>>({})
+  useEffect(()=>{
+    function focusSearch(e:KeyboardEvent) {
+      if(e.key==='F2'&&!document.querySelector('dialog[open]')) {
+        e.preventDefault()
+        input.current?.focus()
+        input.current?.select()
+      }
+    }
+    window.addEventListener('keydown',focusSearch)
+    return ()=>window.removeEventListener('keydown',focusSearch)
+  },[])
+  const [limit,setLimit]=useState(40)
+  const catalog=useMemo(()=>products.data?.filter(p=>p.status==='active')??[],[products.data])
+  const index=useMemo(()=>prepareParts(catalog),[catalog])
+  const vehicles=useMemo(()=>catalog.flatMap(p=>p.part?.vehicles??[]),[catalog])
+  const matches=useMemo(()=>findParts(index,search,filter),[index,search,filter])
+  const partProduct=catalog.find(p=>p.id===partId)
   const [days, setDays] = useState(30)
   const [cart, setCart] = useState<Record<string,number>>({})
   const [note, setNote] = useState('')
@@ -74,14 +97,10 @@ function Workspace() {
   const last = account && history.filter(i => ['paid','sent','overdue'].includes(i.status))
     .sort((a,b) => b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id))[0]
   const open = openSales(history, today)
-  const catalog = products.data.filter(p => p.status === 'active')
   const rules = new Map(trade.data.rules.filter(r=>r.customerId===account).map(r=>[r.productId,r.terms]))
   const terms = (id:string)=>rules.get(id)??standard
   const unit = (id:string)=>units[id]??'base'
   const editing=catalog.find(p=>p.id===edit)
-  const query = search.trim().toLocaleLowerCase('tr')
-  const matches = catalog.filter(p => [p.name,p.sku,p.barcode].some(x =>
-    x.toLocaleLowerCase('tr').includes(query)))
   const selected = catalog.filter(p => Object.hasOwn(cart,p.id))
   const items = selected.map(p=>quote(p.id,Math.round(p.salePrice*100),Math.round(p.taxRate*100),terms(p.id),cart[p.id],unit(p.id)))
   const lines = selected.map((p,i)=>({productId:p.id,product:p.name,quantity:items[i].quantity,
@@ -112,7 +131,7 @@ function Workspace() {
         applied=true
       }
       if (body.kind==='sale') {
-        setCart({});setNote('');setUnits({});setFocus(result.id)
+        setCart({});setNote('');setUnits({});setChoices({});setFocus(result.id)
       }
       if (body.kind==='price') setEdit('')
       toast.success(body.kind==='sale'?'Satış onaylandı. Stok çıkışı oluşturuldu.':'İşlem kaydedildi.')
@@ -148,7 +167,12 @@ function Workspace() {
     if (todayTR() !== today) return toast.error('Gün değişti. Tarihleri kontrol edin.')
     if (!confirm(customer.name + ' · ' + money(total) + ' · Vade ' + due +
       (final?'\nSatış kesinleşir ve stoktan düşer. Tahsilat yapılmaz.':'\nTaslak kaydı stoktan düşer. Tahsilat yapılmaz.') + (overLimit ? '\nCari limit aşılacak.' : ''))) return
-    if (final) return run({kind:'sale',customerId:customer.id,issueDate:today,dueDate:due,note,items})
+    if (final) return run({kind:'sale',customerId:customer.id,issueDate:today,dueDate:due,note,
+      items:items.map((item,i)=>{
+        const part=selected[i].part
+        const choice=part&&choices[part.revision]
+        return {...item,partRevision:part?.revision??null,vehicleIndex:choice?Number(choice):undefined}
+      })})
     try {
       const result = await create.mutateAsync({currentAccountId:customer.id,customer:customer.name,
         issueDate:today,dueDate:due,note,lines,status:'draft'})
@@ -161,16 +185,16 @@ function Workspace() {
 
   return <fieldset disabled={busy||create.isPending} className="mx-auto w-full min-w-0 max-w-7xl space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="text-xs font-semibold tracking-widest text-teal-600 dark:text-teal-400">HEVRENIX</p>
+      <div><p className="text-xs font-semibold tracking-widest text-teal-600 dark:text-teal-400">HEVRENIX · OTO YEDEK PARÇA</p>
         <h1 className="text-2xl font-semibold tracking-tight">Toptan Satış</h1></div>
       <a href="#islemler" className="text-sm text-primary">Tahsilat, iade ve sevkiyat ↓</a>
     </header>
     <section className="grid gap-4 rounded-2xl bg-slate-950 p-5 text-white sm:grid-cols-3">
-      <div><label htmlFor="buyer" className="text-sm text-slate-300">Müşteri</label>
+      <div><label htmlFor="buyer" className="text-sm text-slate-300">Usta / müşteri</label>
         <select id="buyer" className={field+' mt-1 text-foreground'} value={account}
           disabled={create.isPending} onChange={e => {
             if (Object.keys(cart).length && !confirm('Müşteriyi değiştirince sepet temizlenecek. Devam edilsin mi?')) return
-            setAccount(e.target.value); setCart({}); setNote('');setEdit('');setUnits({});setFocus('')
+            setAccount(e.target.value); setCart({}); setNote('');setEdit('');setUnits({});setChoices({});setFocus('')
           }}>
           <option value="">Tüm müşteriler</option>
           {customers.map(a => <option key={a.id} value={a.id}>{a.name} · {a.taxNumber || a.id}</option>)}
@@ -184,45 +208,79 @@ function Workspace() {
         <p className="mt-2 text-2xl font-semibold tabular-nums text-amber-300">{money(open.late/100)}</p>
         <a className="text-xs text-teal-300" href="#vadeler">Tahsilat listesini gör ↓</a></div>
     </section>
-    <div className="grid items-start gap-5 lg:grid-cols-2">
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <section className={panel}>
-        <div className="flex items-center justify-between"><h2 className="font-semibold">Ürün seç</h2>
-          <Link href="/urunler" className="text-sm text-primary">Ürün kartları ↗</Link></div>
-        <Input aria-label="Ürün ara" placeholder="Ürün adı, kod veya barkod" value={search}
-          onChange={e => setSearch(e.target.value)} onKeyDown={e => {
-            if (e.key !== 'Enter' || !query) return
-            const p = matches.find(p => p.barcode === search.trim()) ?? (matches.length === 1 ? matches[0] : null)
-            if (p && ((cart[p.id] ?? 0)+1)*factor(unit(p.id),terms(p.id)) <= p.stock) add(p.id)
+        <div className="flex items-center justify-between"><h2 className="font-semibold">Parça tezgâhı</h2>
+          <Link href="/urunler/yeni" className="text-sm text-primary">Yeni ürün ↗</Link></div>
+        <div className="relative">
+        <Search className="absolute left-3 top-3.5 size-5 text-muted-foreground"/>
+        <Input ref={input} className="h-12 rounded-xl bg-muted/40 pl-10 pr-14" aria-label="Ürün ara" placeholder="OEM, barkod, raf veya araç ve parça adı" value={search}
+          onChange={e => {setSearch(e.target.value);setLimit(40)}} onKeyDown={e => {
+            if(e.key==='Escape'){setSearch('');setLimit(40);return}
+            if (e.key !== 'Enter' || !search.trim()) return
+            const exact = matches.filter(({p}) => p.barcode === search.trim() || p.sku===search.trim())
+            const p = exact.length===1 ? exact[0].p : null
+            if(!p) return toast.info('Hızlı eklemek için tek bir tam barkod veya stok kodu girin.')
+            if(!terms(p.id).special&&p.salePrice<=0) return toast.error('Satış fiyatı tanımlayın.')
+            if (((cart[p.id] ?? 0)+1)*factor(unit(p.id),terms(p.id)) <= p.stock) add(p.id)
+            else toast.error('Bu ambalaj için stok yetersiz.')
           }}/>
-        <div className="max-h-96 divide-y overflow-auto">
+        <kbd className="pointer-events-none absolute right-3 top-3 rounded border bg-background px-2 py-0.5 text-xs text-muted-foreground">{search?'Esc':'F2'}</kbd>
+        </div>
+        <VehicleFilters vehicles={vehicles} f={filter} set={v=>{setFilter(v);setLimit(40)}}/>
+        <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+          <span>{matches.length} sonuç · Yerel kayıtlar. Araç uyumunu satış öncesi doğrulayın.</span>
+          <button type="button" className="text-primary" onClick={()=>{setFilter(clearFilter);setSearch('');setLimit(40)}}>Sıfırla</button>
+        </div>
+        {partProduct && <PartEditor key={partId} p={partProduct} close={()=>setPartId('')}/>}
+        <div className="max-h-[55vh] space-y-2 overflow-auto">
           {!matches.length && <p className="text-sm text-muted-foreground">Eşleşen aktif ürün yok.</p>}
-          {matches.map(p => <div key={p.id} className="flex items-center gap-3 py-3 text-sm">
-            <div className="min-w-0 flex-1"><div className="font-medium">{p.name}</div>
-              <span className="text-xs text-muted-foreground">{p.sku} · Stok {p.stock} {p.unit}</span></div>
-            <span>{money(quote(p.id,Math.round(p.salePrice*100),0,terms(p.id),1,'base').price/100)}</span>
+          {matches.slice(0,limit).map(({p,matched,rank,vehicleSearch,year}) => <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-xl border p-3 text-sm hover:border-teal-500/60 focus-within:border-teal-500">
+            <div className="min-w-32 flex-1 break-words"><div className="font-semibold">{p.name}</div>
+              <span className="font-mono text-xs text-muted-foreground">{p.sku}</span>
+              {rank===0&&<span className="ml-2 text-xs font-medium text-teal-700 dark:text-teal-300">Tam kod</span>}
+              <p className="text-xs text-muted-foreground">Stok {p.stock} {p.unit}</p></div>
+            <span className="font-semibold tabular-nums">{money(quote(p.id,Math.round(p.salePrice*100),0,terms(p.id),1,'base').price/100)}</span>
             {customer && <Button size="sm" variant="ghost" onClick={()=>setEdit(edit===p.id?'':p.id)}>Koşullar</Button>}
             <Button size="icon" variant="outline" aria-label={p.name+' ekle'} onClick={()=>add(p.id)}
               disabled={(!terms(p.id).special && p.salePrice<=0) || ((cart[p.id] ?? 0)+1)*factor(unit(p.id),terms(p.id))>p.stock}><Plus/></Button>
+            <PartDetails p={p} matched={matched} edit={()=>setPartId(p.id)} showGroup={()=>{
+              if(vehicleSearch&&matched.length>1&&search.trim()) return toast.info('Muadiller için araç ve motor seçimini daraltın.')
+              const v=vehicleSearch&&matched.length===1?matched[0]:undefined
+              setSearch('');setLimit(40);setFilter({...filter,...(v?{make:v.make,model:v.model,engine:v.engine,year}:{}),group:p.part!.group})
+            }}/>
           </div>)}
+          {matches.length>limit && <Button variant="ghost" onClick={()=>setLimit(limit+40)}>Daha fazla göster</Button>}
         </div>
         {customer && editing && <PriceEditor key={customer.id+':'+edit} product={editing} customerId={customer.id}
           initial={terms(edit)} busy={busy} run={run}/>}
         <p className="text-xs text-muted-foreground">Fiyatlar KDV hariçtir. Müşteri seçip Koşullar ile ambalaj ve fiyat tanımlayın. Tek depo için toplam stok gösterilir.</p>
       </section>
       <section className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Vadeli satış</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold"><ShoppingBasket className="size-5"/>Vadeli satış <span className="rounded-full bg-muted px-2 py-1 text-xs">{selected.length} kalem</span></h2>
           {last && <Button variant="outline" size="sm" disabled={!!Object.keys(cart).length} onClick={()=>{
             const copy = repeatSale(last,new Set(catalog.map(p=>p.id)))
             if (!copy) return toast.error('Önceki satışta katalogda bulunmayan ürün var.')
             if (Object.values(copy).some(n=>!Number.isInteger(n))) return toast.error('Kesirli miktar için standart faturayı kullanın.')
-            setUnits({}); setCart(copy)
+            setUnits({}); setChoices({}); setCart(copy)
             toast.success('Güncel fiyatlarla eklendi. Miktarları kontrol edin.')
           }}><RotateCcw/>Son satışı tekrarla</Button>}</div>
         {!selected.length && <p className="text-sm text-muted-foreground">Sepete ürün ekleyerek başlayın.</p>}
-        {missing && <Button variant="outline" onClick={()=>setCart({})}>Pasif ürün var · Sepeti temizle</Button>}
+        {missing && <Button variant="outline" onClick={()=>{setCart({});setChoices({})}}>Pasif ürün var · Sepeti temizle</Button>}
         {selected.map((p,i)=><div key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
           <div className="w-full">{p.name}<p className="text-xs text-muted-foreground">{items[i].quantity} {p.unit} × {money(items[i].price/100)} · KDV %{p.taxRate}</p>
             {items[i].quantity>p.stock && <p className="text-destructive">Stok yetersiz</p>}</div>
+          {p.part&&<div className="w-full min-w-0 space-y-2 rounded-lg bg-muted/50 p-3 text-xs">
+            <p className="break-all font-medium">{p.sku} {p.part.shelf&&' · Raf '+p.part.shelf} {p.part.warranty>0&&' · '+p.part.warranty+' ay garanti'}</p>
+            {!!p.part.vehicles.length&&<>
+              <select className={field} aria-label={p.name+' için araç kaydı'} value={choices[p.part.revision]??''}
+                onChange={e=>setChoices({...choices,[p.part!.revision]:e.target.value})}>
+                <option value="">Araç seçilmedi · Sadece parça kodu</option>
+                {p.part.vehicles.map((v,j)=><option key={j} value={j}>{v.make} {v.model} · {v.engine} · {v.from}–{v.to} · {v.source}</option>)}
+              </select>
+              <p className="text-muted-foreground">Araç bilgisi yalnızca onaylı toptan satışa kaydedilir.</p>
+            </>}
+          </div>}
           <select className="h-9 rounded-lg border bg-background" aria-label={p.name+' ambalajı'} value={unit(p.id)}
             onChange={e=>setUnits({...units,[p.id]:e.target.value as Unit})}>
             <option value="base">{p.unit}</option>
@@ -234,6 +292,7 @@ function Workspace() {
           <span>{money(lines[i].unitPrice*lines[i].quantity)}</span>
           <Button size="icon" variant="ghost" aria-label={p.name+' çıkar'} onClick={()=>{
             const next={...cart};delete next[p.id];setCart(next);setUnits({...units,[p.id]:'base'})
+            if(p.part) setChoices({...choices,[p.part.revision]:''})
           }}><Trash2/></Button>
         </div>)}
         <label className="block text-sm">Vade · {due.split('-').reverse().join('.')}
