@@ -31,18 +31,17 @@ import {
 } from '@/components/ui/table'
 import { useAppSettings } from '@/hooks/use-app-settings'
 import { useErpCollections } from '@/hooks/use-erp-store'
-import { invoiceStatusMeta, invoiceTotals } from '@/lib/data/invoices'
+import { invoiceStatusMeta, invoiceTotals, collected, outstanding, saleValue } from '@/lib/data/invoices'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/ui-meta'
 
 export function InvoicesPageClient() {
   const { isManager } = useAuth()
   const { data: invoices = [], isLoading, isError, refetch } = useInvoices()
   const paidTotal = invoices
-    .filter((item) => item.status === 'paid')
-    .reduce((sum, item) => sum + invoiceTotals(item.lines).total, 0)
+    .reduce((sum, item) => sum + collected(item), 0)
   const receivableTotal = invoices
     .filter((item) => ['sent', 'overdue'].includes(item.status))
-    .reduce((sum, item) => sum + invoiceTotals(item.lines).total, 0)
+    .reduce((sum, item) => sum + outstanding(item), 0)
 
   const [query, setQuery] = useState('')
   const [status, setStatus] = useListFilter('durum', [...Object.keys(invoiceStatusMeta), 'open', 'week'])
@@ -60,10 +59,10 @@ export function InvoicesPageClient() {
     <>
       <PageHeader title="Faturalar">
         <ExcelExport name="faturalar" sheets={() => [{
-          title:'Faturalar', headers:['Belge','Müşteri','Tarih','Vade','Durum','Ara toplam','KDV (₺)','Toplam'],
+          title:'Faturalar', headers:['Belge','Müşteri','Tarih','Vade','Durum','Ara toplam','KDV (₺)','Toplam','İade sonrası','Net tahsilat','Kalan'],
           rows:matches.map(row => {
             const sum = invoiceTotals(row.lines)
-            return [row.id,row.customer,row.issueDate,row.dueDate,invoiceStatusMeta[row.status].label,sum.subtotal,sum.tax,sum.total]
+            return [row.id,row.customer,row.issueDate,row.dueDate,invoiceStatusMeta[row.status].label,sum.subtotal,sum.tax,sum.total,saleValue(row),collected(row),outstanding(row)]
           }),
         }]} />
         {isManager && <Button size="lg" render={<Link href="/faturalar/yeni"><Plus />Yeni fatura</Link>} />}
@@ -92,7 +91,7 @@ export function InvoicesPageClient() {
           </select>
           {(status || query) && <Button size="sm" variant="ghost" onClick={() => { setQuery(''); setStatus('') }}>Temizle</Button>}
           <span className="ml-auto text-xs text-muted-foreground" role="status">
-            {matches.length} kayıt{(status || query) && ' · ' + formatCurrency(matches.reduce((sum, item) => sum + invoiceTotals(item.lines).total, 0))}
+            {matches.length} kayıt{(status || query) && ' · ' + formatCurrency(matches.reduce((sum, item) => sum + (byDueDate ? outstanding(item) : saleValue(item)), 0))}
           </span>
         </div>
         <Table>
@@ -122,7 +121,8 @@ export function InvoicesPageClient() {
                   <TableCell className="hidden sm:table-cell">{formatDate(invoice.dueDate)}</TableCell>
                   <TableCell><Badge variant={meta.variant}>{meta.label}</Badge></TableCell>
                   <TableCell className="pr-4 text-right font-medium tabular-nums">
-                    <Link href={'/faturalar/' + invoice.id}>{formatCurrency(invoiceTotals(invoice.lines).total)}</Link>
+                    <Link href={'/faturalar/' + invoice.id}>{formatCurrency(saleValue(invoice))}</Link>
+                    {invoice.wholesale && <p className="text-xs text-muted-foreground">{invoice.wholesale.gross===0?'Tam iade':'Kalan '+formatCurrency(outstanding(invoice))}</p>}
                   </TableCell>
                 </TableRow>
               )
@@ -284,13 +284,18 @@ export function InvoiceDetailPageClient() {
             Gönderildi olarak işaretle
           </Button>
         ) : null}
-        {isManager && (currentInvoice.status === 'sent' || currentInvoice.status === 'overdue') ? (
+        {currentInvoice.wholesale && <div className="space-y-2 text-sm">
+          <p>İade sonrası tutar {formatCurrency(currentInvoice.wholesale.gross/100)}</p>
+          <p>Kalan {formatCurrency((currentInvoice.wholesale.gross-currentInvoice.wholesale.received)/100)}</p>
+          {isManager && <Link className="text-primary" href={'/toptan-satis?belge='+encodeURIComponent(currentInvoice.id)}>Tahsilat, iade ve sevkiyat ↗</Link>}
+        </div>}
+        {isManager && !currentInvoice.wholesale && (currentInvoice.status === 'sent' || currentInvoice.status === 'overdue') ? (
           <Button disabled={updating} onClick={() => { setAccountId(''); setConfirm('paid') }}>Tahsilat al</Button>
         ) : null}
         {currentInvoice.status !== 'cancelled' && <Button variant="outline" disabled={updating} onClick={() => setFollowUp(true)}>
           Takip görevi ekle
         </Button>}
-        {isManager && currentInvoice.status !== 'paid' && currentInvoice.status !== 'cancelled' ? (
+        {isManager && !currentInvoice.wholesale && currentInvoice.status !== 'paid' && currentInvoice.status !== 'cancelled' ? (
           <Button
             variant="ghost" className="text-destructive"
             disabled={updating}

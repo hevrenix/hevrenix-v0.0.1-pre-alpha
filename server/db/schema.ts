@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import type { EntryLine } from '../../lib/journal'
+import type { WholesaleState, Terms } from '../../lib/trade'
 
 export const tenants = pgTable('tenants', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -318,16 +319,25 @@ export const invoices = pgTable(
     relatedQuotationId: varchar('related_quotation_id', { length: 30 }).references(
       () => quotations.id,
     ),
+    wholesale: jsonb('wholesale').$type<WholesaleState>(),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => ({
     byStatus: index('inv_status_idx').on(table.status),
+    byWholesale: uniqueIndex('invoice_wholesale_request').on(table.tenantId, sql`(${table.wholesale}->>'requestId')`).where(sql`${table.wholesale} is not null`),
     byDueDate: index('inv_due_idx').on(table.dueDate),
     byAccountDate: index('inv_acc_date_idx').on(table.currentAccountId, table.issueDate),
   }),
 )
+
+export const wholesalePrices = pgTable('wholesale_prices', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  productId: varchar('product_id',{length:20}).notNull().references(() => products.id),
+  customerId: varchar('customer_id',{length:20}).notNull().references(() => currentAccounts.id),
+  terms: jsonb('terms').$type<Terms>().notNull(),
+}, t => [primaryKey({columns:[t.tenantId,t.productId,t.customerId]})])
 
 export const invoiceLines = pgTable('invoice_lines', {
   id: uuid('id').defaultRandom().primaryKey(),

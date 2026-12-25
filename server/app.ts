@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { wholesaleRoutes } from './routes/wholesale'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
@@ -74,6 +75,7 @@ app.use('*', tenantMiddleware)
 app.route('/audit-logs', auditRoutes)
 app.route('/products', productsRoutes)
 app.route('/invoices', invoicesRoutes)
+app.route('/wholesale', wholesaleRoutes)
 app.route('/quotations', quotationsRoutes)
 app.route('/purchase-orders', purchaseOrdersRoutes)
 app.route('/current-accounts', currentAccountsRoutes)

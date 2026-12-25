@@ -18,6 +18,7 @@ import {
   Users,
   Wallet,
   Warehouse,
+  Boxes,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -36,7 +37,10 @@ export type NavGroup = {
 export const navGroups: NavGroup[] = [
   {
     label: 'Genel',
-    items: [{ title: 'Genel Bakış', href: '/', icon: LayoutDashboard }],
+    items: [
+      { title: 'Genel Bakış', href: '/', icon: LayoutDashboard },
+      { title: 'Toptan Satış', href: '/toptan-satis', icon: Boxes },
+    ],
   },
   {
     label: 'Müşteri ilişkileri',

@@ -39,15 +39,17 @@ reportsRoutes.get('/margins',requireRole('admin','manager'),async c => {
   const rows = await db.execute(sql`
     with sold as (
       select i.id, l.product_id, min(l.product) as name,
-        sum(l.quantity) as qty, sum(l.quantity*l.unit_price) as revenue
+        sum(l.quantity-coalesce((i.wholesale->'returned'->>l.product_id)::numeric,0)) as qty,
+        sum((l.quantity-coalesce((i.wholesale->'returned'->>l.product_id)::numeric,0))*l.unit_price) as revenue
       from invoices i join invoice_lines l on i.id=l.invoice_id
       where i.tenant_id=${tenant} and i.status in ('sent','paid','overdue')
         and i.issue_date between ${range.data.from}::date and ${range.data.to}::date
       group by i.id,l.product_id,case when l.product_id is null then l.product end
     ), costs as (
-      select related_doc_id,product_id,sum(qty) as qty,
-        case when bool_and(unit_cost is not null) then sum(qty*unit_cost) end as cost
-      from stock_movements where tenant_id=${tenant} and related_doc_type='invoice' and type='out'
+      select related_doc_id,product_id,sum(case when type='out' then qty else -qty end) as qty,
+        case when bool_and(unit_cost is not null) then sum((case when type='out' then qty else -qty end)*unit_cost) end as cost
+      from stock_movements where tenant_id=${tenant} and
+        ((related_doc_type='invoice' and type='out') or (related_doc_type='wholesale_return' and type='in'))
       group by related_doc_id,product_id
     )
     select s.product_id as id,min(s.name) as name,sum(s.qty)::text as quantity,
@@ -68,6 +70,7 @@ reportsRoutes.get('/sales-ledger', requireRole('admin', 'manager'), async c => {
   const rows = await db.execute<Source>(sql`
     with sales as (
       select i.id, i.customer, i.issue_date::text as issued, i.status,
+        i.wholesale->'movements' as movements,
         coalesce(round(sum(l.quantity*l.unit_price)*100),0)::text as net,
         coalesce(round(sum(l.quantity*l.unit_price*(1+l.tax_rate/100))*100),0)::text as gross
       from invoices i left join invoice_lines l on l.invoice_id=i.id
@@ -102,7 +105,7 @@ reportsRoutes.get('/sales-summary', async (c) => {
       const start = sql`(select max(issue_date) from ${invoices} where tenant_id = ${tenantId}) - make_interval(months => ${months}::int)`
       const totals = db.select({
         id: invoices.id,
-        amount: sql<string>`round(sum(${invoiceLines.quantity} * ${invoiceLines.unitPrice} * (1 + ${invoiceLines.taxRate} / 100)), 2)`.as('amount'),
+        amount: sql<string>`coalesce((${invoices.wholesale}->>'gross')::numeric/100, round(sum(${invoiceLines.quantity} * ${invoiceLines.unitPrice} * (1 + ${invoiceLines.taxRate} / 100)), 2))`.as('amount'),
       }).from(invoices).innerJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
         .where(and(eq(invoices.tenantId, tenantId), inArray(invoices.status, ['sent', 'paid', 'overdue']),
           months ? sql`${invoices.issueDate} >= ${start}` : undefined))

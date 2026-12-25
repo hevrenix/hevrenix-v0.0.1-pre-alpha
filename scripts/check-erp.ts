@@ -39,6 +39,8 @@ async function main() {
   await call('/personnel',undefined,403)
   await call('/reports/margins?from=2024-01-01&to=2024-12-31',undefined,403)
   await call('/invoices/counter', {}, 403)
+    await call('/wholesale',undefined,403)
+    await call('/wholesale',{},403)
   await call('/products', {},403)
   await call('/invoices', {},403)
   const rotate = () => app.request('/api/auth/refresh',{method:'POST', headers:{'x-refresh-token':refresh}})

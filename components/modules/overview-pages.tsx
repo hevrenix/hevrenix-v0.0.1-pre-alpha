@@ -81,7 +81,7 @@ import {
 } from '@/components/ui/chart'
 import { movementMeta, type Warehouse } from '@/lib/data/inventory'
 import { getStockStatus, productStatusMeta } from '@/lib/data/products'
-import { invoiceStatusMeta, invoiceTotals } from '@/lib/data/invoices'
+import { invoiceStatusMeta, collected, outstanding, saleValue } from '@/lib/data/invoices'
 import { quotationStatusMeta, quotationTotals } from '@/lib/data/quotations'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/ui-meta'
 import { toast } from 'sonner'
@@ -139,11 +139,10 @@ export function DashboardPageClient() {
   const lowStock = products.filter(needsStock)
     .sort((a, b) => a.stock - b.stock)
   const totalPaid = invoices
-    .filter((invoice) => invoice.status === 'paid')
-    .reduce((sum, invoice) => sum + invoiceTotals(invoice.lines).total, 0)
+    .reduce((sum, invoice) => sum + collected(invoice), 0)
   const openInvoices = invoices
     .filter((invoice) => invoice.status === 'sent' || invoice.status === 'overdue')
-    .reduce((sum, invoice) => sum + invoiceTotals(invoice.lines).total, 0)
+    .reduce((sum, invoice) => sum + outstanding(invoice), 0)
   const stockValue = products.reduce(
     (sum, product) => sum + product.stock * product.costPrice,
     0,
@@ -181,9 +180,9 @@ export function DashboardPageClient() {
       <nav aria-label="Günlük takip" className="grid divide-y rounded-xl border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {[
           { title: 'Vadesi geçen', icon: CircleAlert, href: '/faturalar?durum=overdue', count: overdue.length,
-            detail: formatCurrency(overdue.reduce((sum, row) => sum + invoiceTotals(row.lines).total, 0)), tone: 'bg-destructive/10 text-destructive' },
+            detail: formatCurrency(overdue.reduce((sum, row) => sum + outstanding(row), 0)), tone: 'bg-destructive/10 text-destructive' },
           { title: 'Vadesi yaklaşan · 7 gün', icon: CalendarDays, href: '/faturalar?durum=week', count: upcoming.length,
-            detail: formatCurrency(upcoming.reduce((sum, row) => sum + invoiceTotals(row.lines).total, 0)), tone: 'bg-primary/10 text-primary' },
+            detail: formatCurrency(upcoming.reduce((sum, row) => sum + outstanding(row), 0)), tone: 'bg-primary/10 text-primary' },
           { title: 'Kritik stok', icon: PackageOpen, href: '/stok?filtre=restock', count: lowStock.length,
             detail: lowStock.filter((row) => row.stock <= 0).length + ' tükenen', tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-400' },
         ].map(({ title, icon: Icon, href, count, detail, tone }) => {
@@ -244,7 +243,7 @@ export function DashboardPageClient() {
                   <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">{isLoading ? 'Yükleniyor…' : isError ? 'Veri alınamadı.' : 'Henüz fatura yok.'}</TableCell></TableRow>
                 )}
                 {recentInvoices.map((invoice) => {
-                  const { total } = invoiceTotals(invoice.lines)
+                  const total = saleValue(invoice)
                   const meta = invoiceStatusMeta[invoice.status]
 
                   return (
@@ -911,11 +910,10 @@ export function ReportsPageClient() {
   )
 
   const monthlyRevenue = filteredInvoices
-    .filter((item) => item.status === 'paid')
-    .reduce((sum, item) => sum + invoiceTotals(item.lines).total, 0)
+    .reduce((sum, item) => sum + collected(item), 0)
   const openReceivables = filteredInvoices
     .filter((item) => item.status === 'sent' || item.status === 'overdue')
-    .reduce((sum, item) => sum + invoiceTotals(item.lines).total, 0)
+    .reduce((sum, item) => sum + outstanding(item), 0)
   const quotationVolume = filteredQuotations.reduce(
     (sum, item) => sum + quotationTotals(item.lines).total,
     0,
@@ -926,7 +924,7 @@ export function ReportsPageClient() {
 
   const topCustomers = useMemo(() => {
     const totals = filteredInvoices.filter(row => !['cancelled','draft'].includes(row.status)).reduce<Record<string, number>>((accumulator, invoice) => {
-      const total = invoiceTotals(invoice.lines).total
+      const total = saleValue(invoice)
       accumulator[invoice.customer] = (accumulator[invoice.customer] ?? 0) + total
       return accumulator
     }, {})
@@ -958,7 +956,7 @@ export function ReportsPageClient() {
       if (monthMap.has(monthKey)) {
         monthMap.set(
           monthKey,
-          (monthMap.get(monthKey) ?? 0) + invoiceTotals(invoice.lines).total,
+          (monthMap.get(monthKey) ?? 0) + saleValue(invoice),
         )
       }
     })
@@ -1205,7 +1203,7 @@ export function ReportsPageClient() {
                     id: invoice.id,
                     customer: invoice.customer,
                     date: invoice.issueDate,
-                    total: invoiceTotals(invoice.lines).total,
+                    total: saleValue(invoice),
                     meta: invoiceStatusMeta[invoice.status],
                     href: `/faturalar/${invoice.id}`,
                   })),

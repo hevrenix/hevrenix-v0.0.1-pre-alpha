@@ -1,9 +1,11 @@
 export const accounts = {
+  '610': 'Satıştan iadeler',
   '100': 'Kasa', '102': 'Bankalar', '120': 'Alıcılar',
   '391': 'Hesaplanan KDV', '600': 'Yurt içi satışlar',
 }
 type Code = keyof typeof accounts
 export type Source = {
+  movements?: import('./trade').Movement[] | null
   id: string
   customer: string
   issued: string
@@ -37,6 +39,33 @@ export function salesLedger(sources: Source[], from = '', to = '') {
     post(issued, invoice, '120', gross)
     post(issued, invoice, '600', zero, net)
     if (gross > net) post(issued, invoice, '391', zero, gross - net)
+    if (row.movements) {
+      let remaining = gross
+      for (const m of row.movements) {
+        if (m.kind !== 'return') continue
+        const amount = BigInt(m.credit)
+        const base = BigInt(m.net)
+        post(m.date, m.requestId, '610', base)
+        if (amount > base) post(m.date, m.requestId, '391', amount-base)
+        post(m.date, m.requestId, '120', zero, amount)
+        remaining -= amount
+      }
+      for (const p of payments) {
+        const value = BigInt(p.amount)
+        if (p.currency !== 'TRY' || !['cash','bank'].includes(p.kind) || p.date < issued ||
+            !['income','expense'].includes(p.direction) || value <= zero) {
+          warn('Toptan satış hareketini kontrol edin.')
+          continue
+        }
+        const refund = p.direction === 'expense'
+        const account = p.kind === 'cash' ? '100' : '102'
+        post(p.date,p.id,refund ? '120' : account,value)
+        post(p.date,p.id,refund ? account : '120',zero,value)
+        remaining += refund ? value : -value
+      }
+      if (remaining < zero || (remaining === zero) !== (row.status === 'paid')) warn('Toptan satış bakiyesi uyuşmuyor.')
+      continue
+    }
     if (!payments.length && row.status !== 'paid') continue
     if (row.status !== 'paid' || payments.length !== 1) {
       warn('Ödeme durumu ile bağlı hareket sayısı uyuşmuyor.')

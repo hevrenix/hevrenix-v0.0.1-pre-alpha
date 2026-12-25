@@ -5,6 +5,8 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { sql } from '../server/db/client'
 import { app } from '../server/app'
 import { backup, restore } from '../server/lib/backup'
+import { istanbulDate } from '../lib/data/follow-up'
+import { salesLedger, type Source } from '../lib/accounting'
 
 async function main() {
   assert(process.env.ERP_TEST_RUN && process.env.DATABASE_URL?.startsWith('postgres://erp_test:'))
@@ -87,6 +89,47 @@ async function main() {
   await call('/personnel',{kind:'active',id:person.id,active:false})
   await call('/personnel',{...leave,start:'2024-02-11',end:'2024-02-12'},404)
   assert.equal((await call('/personnel')).leaves.length,1)
+  const [buyer] = await sql`select id from current_accounts where tenant_id=${product.tenant_id} and active and type='customer' limit 1`
+  const customerId=buyer.id
+  await sql`insert into stock_movements(tenant_id,warehouse_id,product_id,type,qty)
+    values (${product.tenant_id},'WH-01',${productId},'in',4)`
+  const startQty=await stock()
+  await call('/wholesale',{kind:'price',customerId,productId,
+    terms:{pack:2,box:2,special:1800,dealer:1000,minimum:4,volume:500}})
+  const item={id:productId,count:1,unit:'box',quantity:4,price:1539,tax:2000}
+  const order={kind:'sale',requestId:crypto.randomUUID(),customerId,items:[item],
+    issueDate:istanbulDate(),dueDate:istanbulDate(),note:'Sevkiyat testi'}
+  await call('/wholesale',{...order,items:[{...item,price:1}]},409)
+  const [{id:invoice},retry]=await Promise.all([call('/wholesale',order),call('/wholesale',order)])
+  assert.equal(invoice,retry.id)
+  assert.equal(await stock(),startQty-4)
+  await call('/invoices/'+invoice+'/status',{status:'paid',financeAccountId:cashAccount.id},409,'PUT')
+  const pay={kind:'payment',invoice,account:cashAccount.id,requestId:crypto.randomUUID(),revision:0,amount:5000}
+  await Promise.all([call('/wholesale',pay),call('/wholesale',pay)])
+  await call('/wholesale',{...pay,requestId:crypto.randomUUID(),revision:1,amount:2388},409)
+  const move=(kind:string,revision:number)=>({kind,revision,invoice,note:'Test',requestId:crypto.randomUUID()})
+  await call('/wholesale',move('deliver',1),409)
+  await call('/wholesale',move('ship',1))
+  await call('/wholesale',move('deliver',2))
+  const back={...move('return',3),productId,quantity:2}
+  await call('/wholesale',back,409)
+  assert.equal(await stock(),startQty-4)
+  await call('/wholesale',{...back,account:cashAccount.id})
+  assert.equal(await stock(),startQty-2)
+  await call('/wholesale',{...move('return',4),productId,quantity:3,account:cashAccount.id},409)
+  const doc=await call('/invoices/'+invoice)
+  assert.equal(doc.wholesale.gross,3694)
+  assert.equal(doc.wholesale.received,3694)
+  assert.equal(doc.wholesale.stage,'delivered')
+  const source:Source=(await call('/reports/sales-ledger')).find((s:Source)=>s.id===invoice)
+  const posting=salesLedger([source])
+  assert.equal(source.payments.length,2)
+  assert.equal(posting.issues.length,0)
+  assert.equal(posting.debit,posting.credit)
+  assert.equal(posting.balance.find(b=>b.code==='120')?.net,BigInt(0))
+  await call('/wholesale',{...move('return',4),productId,quantity:2,account:cashAccount.id})
+  assert.equal(await stock(),startQty)
+  console.log('Wholesale prices, dispatch, partial receipt, duplicate prevention, refunds and ledger OK')
   const archive = await backup()
   await sql`create database erp_restore`
   const target = postgres(process.env.DATABASE_URL!.replace(/\/postgres$/, '/erp_restore'),{max:1})

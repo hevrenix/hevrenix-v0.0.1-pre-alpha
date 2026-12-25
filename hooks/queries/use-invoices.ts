@@ -22,6 +22,7 @@ function mapInvoiceLine(line: unknown): InvoiceLine {
 export function mapInvoice(item: unknown): Invoice {
   const raw = asRecord(item)
   return {
+    wholesale: raw.wholesale as Invoice['wholesale'],
     id: String(raw.id ?? ''),
     currentAccountId: raw.currentAccountId ? String(raw.currentAccountId) : undefined,
     customer: String(raw.customer ?? ''),

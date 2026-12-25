@@ -218,6 +218,7 @@ invoicesRoutes.put('/:id/status', requireRole('admin', 'manager'), validate(invo
       .where(and(eq(invoices.id, id), eq(invoices.tenantId, tenantId))).for('update')
     if (!invoice) return { error: 'Invoice not found', code: 404 as const }
     if (invoice.status === body.status) return { unchanged: true }
+    if (invoice.wholesale) return { error: 'Bu işlem için Toptan Satış ekranını kullanın.', code: 409 as const }
     const allowed = invoice.status === 'draft' ? ['sent', 'cancelled']
       : ['sent', 'overdue'].includes(invoice.status) ? ['paid', 'cancelled'] : []
     if (!allowed.includes(body.status)) return { error: 'Geçersiz fatura durum değişikliği.', code: 409 as const }

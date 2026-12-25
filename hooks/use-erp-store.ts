@@ -409,6 +409,14 @@ async function requestCollection<T>(
 
 type CollectionName = Exclude<keyof StoreState, 'hydrated' | 'error' | 'collectionErrors'>
 
+export function refreshTradeStore(stock:boolean, cash:boolean) {
+  if (!storeState.hydrated && !pendingRefresh) return Promise.resolve()
+  const keys: CollectionName[] = []
+  if (stock) keys.push('stockMovements')
+  if (cash) keys.push('financeAccounts','transactions')
+  return keys.length ? refreshStore(keys) : Promise.resolve()
+}
+
 async function refreshStore(only?: readonly CollectionName[] | 'initial') {
   const session = getSessionSignal()
   // A mutation may finish while an earlier snapshot is still loading.

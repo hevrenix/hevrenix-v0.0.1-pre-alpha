@@ -26,7 +26,7 @@ export function CrmSidebar() {
   const visibleGroups = navGroups.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
-      if (['/muhasebe','/hizli-satis'].includes(item.href) && !isManager) return false
+      if (['/muhasebe','/hizli-satis','/toptan-satis'].includes(item.href) && !isManager) return false
       if (['/ayarlar','/personel'].includes(item.href) && currentUser?.role !== 'admin') {
         return false
       }

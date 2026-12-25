@@ -46,7 +46,9 @@ try {
   run('scripts/check-inventory.ts')
   run('scripts/check-mfa.ts')
   if (process.argv.includes('--browser')) {
-    run('scripts/browser-erp.ts', 'playwright')
+    // Each shard has its own API process so unrelated login flows do not share a minute's quota.
+    run('scripts/browser-erp.ts', 'playwright-1')
+    run('scripts/browser-erp.ts', 'playwright-2')
     // The same display name is legitimate for two products with different SKUs.
     await client`insert into products(id, tenant_id, sku, name)
       select 'DOC-OTHER', tenant_id, 'INV-OTHER', name from products where sku='INV-001'`

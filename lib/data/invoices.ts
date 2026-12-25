@@ -22,6 +22,7 @@ export type InvoiceLine = {
 }
 
 export type Invoice = {
+  wholesale?: import('../trade').WholesaleState
   id: string
   currentAccountId?: string
   customer: string
@@ -40,6 +41,19 @@ export function invoiceTotals(lines: InvoiceLine[]) {
     0,
   )
   return { subtotal, tax, total: subtotal + tax }
+}
+
+export function saleValue(i:Invoice) {
+  return i.wholesale ? i.wholesale.gross/100 : invoiceTotals(i.lines).total
+}
+
+export function collected(i:Invoice) {
+  return i.wholesale ? i.wholesale.received/100 : i.status==='paid' ? saleValue(i) : 0
+}
+
+export function outstanding(i:Invoice) {
+  if (i.status!=='sent' && i.status!=='overdue') return 0
+  return i.wholesale ? (i.wholesale.gross-i.wholesale.received)/100 : saleValue(i)
 }
 
 export const invoices: Invoice[] = [

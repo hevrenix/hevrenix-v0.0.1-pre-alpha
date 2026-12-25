@@ -27,11 +27,12 @@ async function main() {
   const bound = server.address()
   assert(bound && typeof bound !== 'string')
   process.env.APP_ORIGIN = 'http://127.0.0.1:' + bound.port
-  const browser = process.argv[2] === 'playwright' ? null : await chromium.launch()
+  const browser = process.argv[2]?.startsWith('playwright-') ? null : await chromium.launch()
   try {
     if (!browser) {
       const runner = spawn(process.execPath, [
         require.resolve('@playwright/test/cli'), 'test', '--workers=1',
+        '--shard=' + process.argv[2].split('-')[1] + '/2',
         '--output', join(process.env.ERP_TEST_RUN, 'playwright'),
       ], {
         stdio: 'inherit', windowsHide: true,
