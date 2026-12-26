@@ -110,6 +110,47 @@ async function main() {
     await page.getByRole('button',{name:'Giriş yap'}).click()
     assert.equal((await login).status(),200,'Login HTTP status')
     await page.getByRole('heading',{name:'Genel Bakış'}).waitFor()
+    if(process.argv[2]==='retail'){
+      await page.getByRole('link',{name:'Hızlı Satış',exact:true}).first().click()
+      const scanner=page.getByLabel('Barkod veya stok kodu')
+      await scanner.waitFor()
+      await page.keyboard.press('F2')
+      await scanner.fill('000123456')
+      await scanner.press('Enter')
+      const qty=page.getByLabel('UI-100 miktarı')
+      await qty.waitFor()
+      await page.getByRole('button',{name:'Beklet',exact:true}).click()
+      await page.getByText(/Sepet boş/).waitFor()
+      await scanner.fill('0001')
+      await page.getByRole('button',{name:/UI-100/}).waitFor()
+      await page.getByRole('button',{name:/Perakende müşteri.*51,30/}).click()
+      await qty.waitFor()
+      await page.getByRole('button',{name:'Artır'}).click()
+      assert.equal(await qty.inputValue(),'2')
+      await page.getByRole('button',{name:'Azalt'}).click()
+      const account=page.getByLabel('Tahsilat hesabı')
+      const [wallet]=await sql`select id from finance_accounts where type='cash' and active and currency='TRY'
+        and tenant_id=(select tenant_id from products where sku='UI-100') limit 1`
+      await account.selectOption(wallet.id)
+      const tender=page.getByLabel('Alınan nakit (TL)')
+      await tender.fill('50')
+      await page.getByText(/Eksik tutar/).waitFor()
+      assert(await page.getByRole('button',{name:'Tahsilatı kaydet'}).isDisabled())
+      await tender.fill('100')
+      await page.getByText('48,70 ₺',{exact:true}).waitFor()
+      await page.setViewportSize({width:390,height:844})
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      page.once('dialog',d=>d.accept())
+      await page.keyboard.press('F9')
+      const receipt=page.getByRole('link',{name:/Faturayı aç ·/})
+      const id=(await receipt.innerText()).split(' · ')[1]
+      const [saved]=await sql`select amount,finance_account_id from transactions where related_doc_id=${id}`
+      assert.equal(Number(saved.amount),51.30)
+      assert.equal(saved.finance_account_id,wallet.id)
+      assert.deepEqual(throttled,[])
+      console.log('Retail barcode, OEM, parked basket, mobile change and payment OK')
+      return
+    }
     if (process.argv[2]) {
       await checkWorkflows(page, process.argv[2])
       assert.deepEqual(throttled, [], 'Workflow should stay within request limits')

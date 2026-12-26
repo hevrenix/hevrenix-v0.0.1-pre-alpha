@@ -21,7 +21,8 @@ export type AppNotification = {
 
 export function useNotifications() {
   const { settings } = useAppSettings()
-  const counter=usePathname()==='/toptan-satis'
+  const pathname=usePathname()
+  const counter=pathname==='/toptan-satis'||pathname==='/hizli-satis'
   const { invoices, products:catalog, tasks } = useErpCollections(!counter)
   const alerts=useQuery({
     queryKey:['products','low-stock-preview'],
