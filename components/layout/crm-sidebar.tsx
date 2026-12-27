@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Layers } from 'lucide-react'
+import { Brand } from '@/components/shared/brand'
 import {
   Sidebar,
   SidebarContent,
@@ -39,10 +39,7 @@ export function CrmSidebar() {
     <Sidebar>
       <SidebarHeader className="border-b border-sidebar-border">
         <Link onClick={() => setOpenMobile(false)} href="/" className="flex items-center gap-2.5 h-12 px-2">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm">
-            <Layers className="size-5" />
-          </span>
-          <span className="text-base font-semibold tracking-tight">Adakan ERP</span>
+          <Brand />
         </Link>
       </SidebarHeader>
       <SidebarContent className="gap-0">

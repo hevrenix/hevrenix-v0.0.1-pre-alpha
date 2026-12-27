@@ -187,7 +187,7 @@ quotationsRoutes.put('/:id', validate(quotationSchema.partial()), async (c) => {
       await sendMail(
         account.email,
         `Teklif Gönderildi - ${customer}`,
-        `<p>Sayın ${escapeHtml(customer)}, teklifiniz ERP Lite üzerinden gönderildi.</p><p>Belge No: ${escapeHtml(id)}</p>`,
+        `<p>Sayın ${escapeHtml(customer)}, teklifiniz HEVRENIX üzerinden gönderildi.</p><p>Belge No: ${escapeHtml(id)}</p>`,
       ).catch(() => console.error('Quotation email failed'))
     }
   }

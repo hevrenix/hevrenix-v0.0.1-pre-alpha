@@ -24,11 +24,11 @@ const actions = {
 type Action = keyof typeof actions
 
 function downloadCodes(codes: string[]) {
-  const text = ['Adakan ERP kurtarma kodları', 'Her kod bir kez kullanılabilir.', '', ...codes].join('\n')
+  const text = ['HEVRENIX kurtarma kodları', 'Her kod bir kez kullanılabilir.', '', ...codes].join('\n')
   const href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = href
-  link.download = 'adakan-erp-kurtarma-kodlari.txt'
+  link.download = 'hevrenix-kurtarma-kodlari.txt'
   link.click()
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }

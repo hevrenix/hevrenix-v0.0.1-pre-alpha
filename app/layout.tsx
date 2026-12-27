@@ -14,9 +14,10 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'Adakan ERP Lite - Isletme Yonetim Platformu',
+  title: 'HEVRENIX | Oto Yedek Parça Yönetimi',
+  icons: { icon: '/hevrenix.png', apple: '/hevrenix.png' },
   description:
-    'Adakan ERP Lite; urun, stok, teklif, fatura, kasa, cari ve raporlama sureclerini tek panelde yonetir.',
+    'HEVRENIX ile yedek parça, stok, satış, fatura ve cari hesaplarınızı tek panelden yönetin.',
 }
 
 export const viewport: Viewport = {

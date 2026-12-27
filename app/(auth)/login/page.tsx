@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Layers } from 'lucide-react'
+import { Brand } from '@/components/shared/brand'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAuth } from '@/hooks/use-auth'
@@ -66,9 +66,8 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-2 text-lg font-semibold tracking-tight">
-          <Layers className="size-9 rounded-lg bg-primary p-2 text-primary-foreground" />
-          Adakan ERP
+        <div className="mb-6 flex justify-center">
+          <Brand large />
         </div>
         <form
           onSubmit={(event) => {

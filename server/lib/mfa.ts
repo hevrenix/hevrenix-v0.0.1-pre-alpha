@@ -48,7 +48,7 @@ async function open(userId: string, token: string, setup?: { sid: string; versio
 }
 
 export async function createEnrollment(user: { id: string; email: string; updatedAt: Date }, sid: string) {
-  const authenticator = new TOTP({ issuer: 'Adakan ERP', label: user.email, secret: new Secret({ size: 20 }) })
+  const authenticator = new TOTP({ issuer: 'HEVRENIX', label: user.email, secret: new Secret({ size: 20 }) })
   const secret = authenticator.secret.base32
   return {
     secret,

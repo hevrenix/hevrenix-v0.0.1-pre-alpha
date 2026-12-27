@@ -125,7 +125,7 @@ stockRoutes.get('/movements', async (c) => {
         unit: product?.unit ?? '',
         warehouse: movement.warehouseId ? warehouseMap.get(movement.warehouseId) ?? movement.warehouseId : 'Merkez Depo',
         relatedDoc: movement.relatedDocId,
-        user: movement.createdBy ? userMap.get(movement.createdBy) ?? 'ERP Lite' : 'ERP Lite',
+        user: movement.createdBy ? userMap.get(movement.createdBy) ?? 'HEVRENIX' : 'HEVRENIX',
         date: movement.createdAt.toISOString().slice(0, 10),
       }
     }),
