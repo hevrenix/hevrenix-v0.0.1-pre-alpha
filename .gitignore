@@ -20,6 +20,7 @@ tsconfig.tsbuildinfo
 
 backups/
 *.jsonl.gz
+*.jsonl.gz.enc
 *.jsonl.gz.partial
 
 debug.log

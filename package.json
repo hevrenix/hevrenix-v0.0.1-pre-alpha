@@ -23,6 +23,7 @@
     "db:seed": "tsx --env-file=.env server/db/seed.ts",
     "test:postgres": "node scripts/test-postgres.mjs",
     "test:postgres:browser": "node scripts/test-postgres.mjs --browser",
+    "db:backup:remote": "tsx --env-file=.env scripts/backup.ts remote",
     "db:backup": "tsx --env-file=.env scripts/backup.ts",
     "db:restore": "tsx --env-file=.env scripts/backup.ts restore"
   },

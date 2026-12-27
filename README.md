@@ -157,11 +157,27 @@ npm run test:coverage
 Hono API süreci çalışırken işler İstanbul saatine göre yürür. Kapalı geçen saatlerdeki görevler sonradan otomatik çalışmaz.
 
 - 08.00 günlük ödeme özeti aynı işletmenin aktif yöneticilerine gider. SMTP_HOST, SMTP_PORT, SMTP_FROM ve gerektiğinde SMTP_USER ile SMTP_PASS ayarlanmalıdır. SMTP_HOST boşsa iletim yapılmaz. Müşteriye otomatik hatırlatma varsayılan olarak kapalıdır. CUSTOMER_REMINDERS=1 tüm aktif işletmeler için bu özelliği açar. Aktif cari hesabına bağlı açık faturalar için vadeden 3 gün önce, vade günü, 1 ve 7 gün sonra gönderilir. Başarılı gönderimler gün ve alıcı bazında kaydedilir.
-- 02.00 uygulama verilerini sıkıştırılmış JSONL dosyasına yedekler. BACKUP_DIR belirtilmezse ./backups kullanılır. Boş değer görevi kapatır. Docker Compose kurulumunda /backups kalıcı birime bağlıdır. Dosyalar tüm işletmelerin verilerini ve parola özetlerini içerir. Erişimi sınırlayın. Disk alanını ve saklama süresini yönetin. Otomatik silme veya uzak sunucuya kopyalama yoktur.
+- API sunucusu her gün İstanbul saatiyle 02.00'de sıkıştırılmış JSONL yedeği oluşturur. BACKUP_DIR belirtilmezse ./backups kullanılır. Boş değer yerel ve uzak görevi kapatır. Docker Compose kurulumunda /backups kalıcı birime bağlıdır. Yerel dosyalar şifrelenmemiştir ve tüm işletmelerin verileriyle parola özetlerini içerir. Erişimi sınırlayın. Otomatik silme yoktur.
+
+### Parça araması ve satılmayan stok
+
+Yeni API'yi başlatmadan önce yedek alıp `npm run db:migrate` ile `0016_counter_versions` geçişini uygulayın. Ürün ve stok değişiklikleri işletme bazında izlenir. Değişiklik yoksa tezgâh araması iki tabloyu yeniden taramaz. Metin indeksi adayları daraltır, araç uyumu ve kesin barkod kontrolü aynı kurallarla yapılır. Kısa sorgular ve büyük indekslerde tam tarama kullanılabilir.
+
+Yöneticiler **Raporlar → Satılmayan parçalar** ekranında en az 30, 60 veya 90 gündür satılmayan aktif parçaları görebilir. Eşikler kümülatiftir. Süre, son geçerli faturanın tarihinden veya hiç satış yoksa ilk stok hareketinden hesaplanır. Rapor pozitif stokları gösterir. Tamamen iade edilen satırlar, iptal ve taslak faturalar satış sayılmaz. Tutarlar güncel kart maliyetini kullanır.
+
+### Şifreli uzak kopya
+
+Varsayılan olarak kapalıdır. Sürekli çalışan tek bir API zamanlayıcısında aşağıdaki değerleri gizli ortam değişkenleri olarak tanımlayıp API'yi yeniden başlatın. Vercel web arayüzü tek başına bu görevi çalıştırmaz.
+
+- `BACKUP_REMOTE_URL` için HTTPS PUT ve Bearer kimlik doğrulaması destekleyen özel bir dizin adresi kullanın. Dosya adı otomatik eklenir. Yönlendirme, URL içinde parola ve sorgu parametresi kabul edilmez.
+- `BACKUP_REMOTE_TOKEN` için yalnızca bu dizine yazabilen erişim belirteci kullanın.
+- `BACKUP_REMOTE_KEY` için ayrı bir 32 baytlık rastgele anahtarı 64 onaltılık karakter biçiminde saklayın. Örneğin güvenli bir terminalde `openssl rand -hex 32` çalıştırabilirsiniz. Anahtarı depolama hizmetinden ayrı bir parola kasasında saklayın. Eski anahtarlar olmadan eski arşivler geri yüklenemez.
+
+`npm run db:backup:remote` yerel yedeği oluşturup AES-256-GCM ile şifrelenen kopyayı yükler. Zamanlayıcı da aynı aktarımı uygular. Ağ ve geçici sunucu hatalarında toplam üç deneme yapılır. Hata durumunda yerel dosya korunur. Sunucu günlüklerini izleyin, depolama tarafında saklama politikası belirleyin ve düzenli geri yükleme denemesi yapın. İndirilen dosyayı `.jsonl.gz.enc` uzantısıyla saklayın. Aşağıdaki geri yükleme adımlarında bu dosya yolunu ve ilgili anahtarı kullanın. Dosyanın bütünlüğü veritabanına yazılmadan önce doğrulanır.
 
 ### Yedek ve geri yükleme
 
-1. Elle yedek almak için proje kökünde `npm run db:backup` çalıştırın. Yedek 22 uygulama tablosunu kapsar. Oturum yenileme kayıtları ve veritabanı şeması dahil değildir.
+1. Elle yerel yedek almak için proje kökünde `npm run db:backup` çalıştırın. Oturum yenileme kayıtları, arama önbelleği sürümleri ve veritabanı şeması dahil değildir.
 2. Ayrı bir boş PostgreSQL veritabanı oluşturun. Aynı uygulama sürümünün migration dosyalarını bu hedefte uygulayın. Seed çalıştırmayın.
 3. RESTORE_DATABASE_URL değişkenine yalnızca yeni hedefin bağlantısını verin. DATABASE_URL kaynak olarak kalsın. `npm run db:restore -- ./backups/dosya.jsonl.gz` ile geri yükleyin. Hedefte uygulama verisi varsa işlem durur. Migration 0003 ile eklenen boş demo işletmesi işlem içinde değiştirilir. Hata olursa işlem geri alınır.
 4. Hedefte kayıtları ve toplamları doğrulayın. Uygulamanın bağlantısı otomatik değişmez.

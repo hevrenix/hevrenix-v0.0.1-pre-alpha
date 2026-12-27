@@ -6,6 +6,9 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { sql } from '../server/db/client'
 import { app } from '../server/app'
 import { backup, restore } from '../server/lib/backup'
+import { writeFile, readFile } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { uploadBackup, withDecryptedBackup } from '../server/lib/remote-backup'
 import { istanbulDate } from '../lib/data/follow-up'
 import { salesLedger, type Source } from '../lib/accounting'
 
@@ -130,6 +133,11 @@ async function main() {
   assert.equal((await counter(prefix+'9999')).exact.sku,prefix+'9999')
   assert.equal((await counter('OEM1',0,{...clearFilter,stock:true,group:'G',year:'2016'})).matches[0].p.id,productId)
   assert.equal((await counter('Test 1.3 2021')).total,0)
+  const [movement]=await sql`insert into stock_movements(tenant_id,warehouse_id,product_id,type,qty)
+    values (${product.tenant_id},'WH-01',${productId},'in',2) returning id`
+  assert.equal((await counter('OEM1')).pinned[0].stock,first.pinned[0].stock+2)
+  await sql`delete from stock_movements where id=${movement.id}`
+  assert.equal((await counter('OEM1')).pinned[0].stock,first.pinned[0].stock)
   await sql`delete from products where tenant_id=${product.tenant_id} and left(id,13)=${prefix}`
   assert.equal((await counter(prefix)).total,0)
   const item={id:productId,count:1,unit:'box',quantity:4,price:1539,tax:2000,partRevision:revision,vehicleIndex:0}
@@ -263,11 +271,41 @@ async function main() {
   assert.equal(await stock(),startQty-1)
   console.log('Vehicle lookup, uniqueness, stale revision, fitment mismatch and sale link OK')
   const archive = await backup()
+  const remote = archive+'.enc'
+  const key = randomBytes(32).toString('hex')
+  const config = {BACKUP_REMOTE_URL:'https://backup.invalid/test',BACKUP_REMOTE_TOKEN:'test',BACKUP_REMOTE_KEY:key}
+  assert.equal(await uploadBackup(archive,{}),false)
+  await assert.rejects(uploadBackup(archive,{...config,BACKUP_REMOTE_URL:'http://backup.invalid'}),/HTTPS/)
+  await assert.rejects(uploadBackup(archive,config,async()=>new Response(null,{status:403})),/Yerel/)
+  let attempts=0
+  assert.equal(await uploadBackup(archive,config,async(url,init)=>{
+    attempts++
+    assert.equal(init?.method,'PUT')
+    assert.equal(init?.redirect,'error')
+    assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer test')
+    assert.match(String(url),/^https:\/\/backup\.invalid\/test\/erp-.*\.gz\.enc$/)
+    if(attempts===1) return new Response(null,{status:503})
+    await writeFile(remote,Buffer.from(await (init?.body as Blob).arrayBuffer()))
+    return new Response(null,{status:201})
+  }),true)
+  assert.equal(attempts,2)
+  assert.notDeepEqual(await readFile(remote),await readFile(archive))
+  let opened=false
+  const invalid=await readFile(remote)
+  invalid[invalid.length-1]^=1
+  await writeFile(remote+'.bad',invalid)
+  await assert.rejects(withDecryptedBackup(remote+'.bad',async()=>{opened=true},key))
+  await assert.rejects(withDecryptedBackup(remote,async()=>{opened=true},randomBytes(32).toString('hex')))
+  assert.equal(opened,false)
   await sql`create database erp_restore`
   const target = postgres(process.env.DATABASE_URL!.replace(/\/postgres$/, '/erp_restore'),{max:1})
   try {
     await migrate(drizzle(target),{migrationsFolder:'server/db/migrations'})
-    await restore(archive,target)
+    await withDecryptedBackup(remote,async plain=>{
+      assert.deepEqual(await readFile(plain),await readFile(archive))
+      await restore(plain,target)
+    },key)
+    console.log('Encrypted remote backup, retry, tamper detection and recovery OK')
     const tables = await sql`select tablename from pg_tables where schemaname='public' and tablename <> 'refresh_tokens'`
     for (const { tablename } of tables) {
       const [original] = await sql`select count(*) from ${sql(tablename)}`

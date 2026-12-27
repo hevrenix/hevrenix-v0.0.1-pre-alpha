@@ -149,6 +149,13 @@ export const customerVehicles=pgTable('customer_vehicles',{
   identity:check('vehicle_identity',sql`${t.plate} is not null or ${t.vin} is not null`),
 }))
 
+// Derived cache metadata. Rebuilt by database triggers, never restored as business data.
+export const counterVersions = pgTable('counter_versions', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  cards: uuid('cards').defaultRandom().notNull(),
+  stock: uuid('stock').defaultRandom().notNull(),
+})
+
 export const products = pgTable(
   'products',
   {

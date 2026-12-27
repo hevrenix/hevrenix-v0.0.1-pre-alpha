@@ -17,6 +17,7 @@ import { toNumber } from '../lib/serializers'
 import { requireRole } from '../middleware/auth'
 import { z } from 'zod'
 import type { Source } from '../../lib/accounting'
+import { istanbulDate } from '../../lib/data/follow-up'
 
 function reportMonths(period = 'month') {
   switch (period) {
@@ -29,6 +30,48 @@ function reportMonths(period = 'month') {
 }
 
 export const reportsRoutes = new Hono()
+
+reportsRoutes.get('/idle-stock',requireRole('admin','manager'),async c => {
+  const tenant = c.get('tenantId')
+  if (!tenant) return fail(c,403,'İşletme gerekli.')
+  const input = z.object({
+    days:z.enum(['30','60','90']).default('30'),
+    page:z.coerce.number().int().min(1).max(1000000).default(1),
+    search:z.string().trim().max(100).default(''),
+  }).safeParse(c.req.query())
+  if (!input.success) return fail(c,400,'Geçersiz rapor filtresi.')
+  const {days,page,search} = input.data
+  const today = istanbulDate()
+  const rows = await db.execute(sql`
+    with balance as (
+      select product_id, sum(case when type='out' then -qty else qty end) qty,
+        min(created_at)::date first_stock
+      from stock_movements where tenant_id=${tenant}
+      group by product_id
+    ), sales as (
+      select l.product_id, max(i.issue_date) last_sale
+      from invoices i join invoice_lines l on i.id=l.invoice_id
+      where i.tenant_id=${tenant} and i.status in ('sent','paid','overdue')
+        and i.issue_date<=${today}::date
+        and l.quantity>coalesce((i.wholesale->'returned'->>l.product_id)::numeric,0)
+      group by l.product_id
+    ), idle as (
+      select p.id,p.sku,p.name,p.unit,p.part->>'shelf' shelf,b.qty,s.last_sale::text,
+        ${today}::date-coalesce(s.last_sale,b.first_stock) age,
+        case when p.cost_price>0 then round(p.cost_price*b.qty*100)::text end value
+      from products p join balance b on p.id=b.product_id left join sales s on p.id=s.product_id
+      where p.tenant_id=${tenant} and p.status='active' and b.qty>0
+        and ${today}::date-coalesce(s.last_sale,b.first_stock)>=${Number(days)}::int
+        and strpos(lower(concat_ws(' ',p.name,p.sku,p.brand,p.barcode,p.part->>'shelf',p.part->>'oem')),lower(${search}::text))>0
+    )
+    select count(*)::int total, count(*) filter(where last_sale is null)::int never,
+      count(*) filter(where value is null)::int missing, coalesce(sum(value::numeric),0)::text amount,
+      (select coalesce(json_agg(r),'[]') from (
+        select * from idle order by value::numeric desc nulls last,age desc,id limit 50 offset ${(page-1)*50}
+      ) r) items from idle
+  `)
+  return ok(c,rows[0])
+})
 
 reportsRoutes.get('/margins',requireRole('admin','manager'),async c => {
   const tenant = c.get('tenantId')

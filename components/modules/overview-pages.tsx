@@ -1039,6 +1039,7 @@ export function ReportsPageClient() {
         title="Raporlar"
         description={'Dönem sonu · ' + formatDate(referenceDate.toLocaleDateString('sv-SE'))}
       >
+        {canReviewMargins && <Button variant="outline" render={<Link href="/raporlar/satilmayanlar">Satılmayan parçalar</Link>} />}
         {canReviewMargins && <Button variant="outline" render={<Link href="/raporlar/karlilik">Ürün kârlılığı</Link>} />}
         <Select
           value={period}

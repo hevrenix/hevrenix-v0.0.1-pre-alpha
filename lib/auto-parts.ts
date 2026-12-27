@@ -60,14 +60,19 @@ export function prepareParts(catalog:Product[]) {
   })
 }
 
-export function findParts(index:ReturnType<typeof prepareParts>, search:string,f:Filter) {
+export function partTerms(search:string) {
   const raw=search.trim()
   const full=key(raw)
-  if (raw&&!full) return []
   const tokens=raw.split(/\s+/)
   const years=tokens.filter(w=>/^(19|20)\d\d$/.test(w)).map(Number)
   const sizes=tokens.filter(w=>/^\d{1,2}[.,]\d{1,2}$/.test(w)).map(w=>w.replace(',','.'))
   const words=tokens.filter(w=>!years.includes(Number(w))&&!sizes.includes(w.replace(',','.'))).map(key).filter(Boolean)
+  return {raw,full,tokens,years,sizes,words}
+}
+
+export function findParts(index:ReturnType<typeof prepareParts>, search:string,f:Filter) {
+  const {raw,full,tokens,years,sizes,words}=partTerms(search)
+  if (raw&&!full) return []
   const make=key(f.make),model=key(f.model),engine=key(f.engine),year=Number(f.year),group=groupKey(f.group)
   const scoped=!!(f.make||f.model||f.year||f.engine)
   const results:{p:Product;rank:number;matched:Vehicle[];vehicleSearch:boolean;year:string}[]=[]

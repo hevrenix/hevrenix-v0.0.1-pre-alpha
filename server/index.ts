@@ -1,4 +1,5 @@
 import { backup } from './lib/backup'
+import { uploadBackup } from './lib/remote-backup'
 import { remind } from './lib/reminders'
 import { istanbulDate } from '../lib/data/follow-up'
 import { serve } from '@hono/node-server'
@@ -86,7 +87,14 @@ cron.schedule('0 8 * * *', async () => {
 }, schedule)
 if (process.env.BACKUP_DIR !== '') {
   cron.schedule('0 2 * * *', async () => {
-    await backup().catch(() => logger.error('Yedekleme başarısız'))
+    const file = await backup().catch(() => logger.error('Yerel yedekleme başarısız'))
+    if (file) {
+      try {
+        if (await uploadBackup(file)) logger.info('Şifreli uzak yedek aktarıldı')
+      } catch {
+        logger.error('Uzak yedek aktarılamadı. Yerel yedek korundu.')
+      }
+    }
   }, schedule)
 }
 

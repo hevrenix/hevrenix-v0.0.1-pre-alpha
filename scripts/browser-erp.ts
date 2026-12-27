@@ -168,6 +168,19 @@ async function main() {
       assert.equal(await page.getByLabel('Birim fiyat (₺)').inputValue(),'27')
       await sql`update products set reorder_point=2 where sku='UI-100'`
       console.log('Purchase suggestion to editable order OK')
+      await page.getByRole('button',{name:'Geri dön'}).click()
+      await page.getByRole('link',{name:'Raporlar',exact:true}).first().click()
+      const [leg]=await sql`select id,created_at from stock_movements where product_id=(select id from products where sku='UI-100') limit 1`
+      await sql`update stock_movements set created_at=now()-interval '70 days' where id=${leg.id}`
+      await page.getByRole('link',{name:'Satılmayan parçalar'}).click()
+      await page.getByRole('button',{name:'60+ gün'}).click()
+      await page.getByLabel('Parça ara').fill('UI-100')
+      await page.getByRole('button',{name:'Ara',exact:true}).click()
+      await page.getByRole('row').filter({hasText:'UI-100'}).getByText('Hiç satılmadı').waitFor()
+      await page.getByRole('button',{name:'90+ gün'}).click()
+      await page.getByText('Bu sayfada eşleşen parça yok.').waitFor()
+      await sql`update stock_movements set created_at=${leg.created_at} where id=${leg.id}`
+      console.log('Idle stock search and age filters OK')
       return
     }
     if(process.argv[2]==='retail'){

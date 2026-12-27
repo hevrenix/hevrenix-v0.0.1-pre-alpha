@@ -43,6 +43,7 @@ async function main() {
     await call('/wholesale',{},403)
   await call('/products', {},403)
   await call('/purchase-orders/suggestions',undefined,403)
+  await call('/reports/idle-stock',undefined,403)
   await call('/products/import-prices',[],403)
   await call('/products/counter',{},403)
   await call('/invoices', {},403)

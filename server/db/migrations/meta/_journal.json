@@ -113,6 +113,13 @@
       "when": 1798389527338,
       "tag": "0015_customer_vehicles",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798400386445,
+      "tag": "0016_counter_versions",
+      "breakpoints": true
     }
   ]
 }

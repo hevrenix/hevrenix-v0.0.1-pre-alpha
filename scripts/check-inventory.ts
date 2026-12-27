@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { app } from '../server/app'
 import { sql } from '../server/db/client'
+import { istanbulDate } from '../lib/data/follow-up'
 
 async function main() {
   assert(process.env.ERP_TEST_RUN && process.env.DATABASE_URL?.startsWith('postgres://erp_test:'))
@@ -32,6 +33,17 @@ async function main() {
   const [warehouseId] = Object.keys(await balance())
   assert.equal(await stock(), 10.75)
   assert.deepEqual(await balance(), { [warehouseId]: 10.75 })
+  const idle = (days:number)=>call('/reports/idle-stock?search=INV-001&days='+days)
+  assert.equal((await idle(30)).total,0)
+  await call('/reports/idle-stock?days=31', undefined, 400)
+  const [{created_at}] = await sql`select created_at from stock_movements where product_id=${product.id}`
+  await sql`update stock_movements set created_at=${istanbulDate()}::date-60 where product_id=${product.id}`
+  assert.equal((await idle(30)).never,1)
+  const sixty = await idle(60)
+  assert.equal(sixty.items[0].age,60)
+  assert.equal(sixty.amount,'9406')
+  assert.equal((await idle(90)).total,0)
+  await sql`update stock_movements set created_at=${created_at} where product_id=${product.id}`
   const edited = await call(card, {
     stockAdjustment: { expectedStock: 10.75, newStock: 10.5 },
   }, 200, 'PUT')
