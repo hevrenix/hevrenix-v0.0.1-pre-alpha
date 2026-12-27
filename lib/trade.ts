@@ -19,7 +19,10 @@ export type TradeItem = {
 }
 export type Movement = {
   fingerprint:string
-  kind:'payment'|'return'|'ship'|'deliver'
+  kind:'payment'|'return'|'ship'|'deliver'|'claim'|'supplier'|'release'
+  claimId?:string
+  serial?:string
+  resolution?:'repaired'|'rejected'
   requestId:string
   author:string
   date:string
@@ -39,6 +42,7 @@ export type WholesaleState = {
   movements:Movement[]
   stage:'ready'|'shipped'|'delivered'
   returned:Record<string,number>
+  damaged?:Record<string,number>
   received:number
   gross:number
   net:number
@@ -74,7 +78,38 @@ export function totals(items:TradeItem[], returned:Record<string,number> = {}) {
   return {net:Number(net), gross:Number((gross+BigInt(5000))/BigInt(10000))}
 }
 
-export function returnPreview(state:WholesaleState, id:string, quantity:number) {
+export function openClaims(state:WholesaleState){
+  const active=new Map<string,{id:string;productId:string;quantity:number;date:string;note:string;serial?:string;supplier?:string}>()
+  for(const m of state.movements){
+    if(m.kind==='claim'&&m.productId&&m.quantity){
+      active.set(m.requestId,{id:m.requestId,productId:m.productId,quantity:m.quantity,date:m.date,note:m.note,serial:m.serial})
+    }else if(m.claimId){
+      const claim=active.get(m.claimId)
+      if(claim&&m.kind==='supplier') claim.supplier=m.note
+      if(m.kind==='return'||m.kind==='release') active.delete(m.claimId)
+    }
+  }
+  return [...active.values()]
+}
+
+export function availableToReturn(state:WholesaleState,id:string){
+  const sold=state.items.find(item=>item.id===id)?.quantity??0
+  const pending=openClaims(state).reduce((n,c)=>n+(c.productId===id?c.quantity:0),0)
+  return sold-(state.returned[id]??0)-pending
+}
+
+export function warrantyEnd(date:string,months?:number){
+  if(!months) return null
+  const [year,month,day]=date.split('-').map(Number)
+  const last=new Date(Date.UTC(year,month+months,0))
+  last.setUTCDate(Math.min(day,last.getUTCDate()))
+  return last.toISOString().slice(0,10)
+}
+
+export function returnPreview(state:WholesaleState, id:string, quantity:number,claimId?:string) {
+  if(claimId){
+    if(!openClaims(state).some(c=>c.id===claimId&&c.productId===id&&c.quantity===quantity)) return null
+  }else if(quantity>availableToReturn(state,id)) return null
   const item = state.items.find(i => i.id === id)
   const prev = Object.hasOwn(state.returned,id) ? state.returned[id] : 0
   if (!item || !Number.isSafeInteger(quantity) || quantity < 1 || prev+quantity > item.quantity) return null

@@ -7,13 +7,14 @@ import { Input } from '@/components/ui/input'
 import type { Invoice } from '@/lib/data/invoices'
 import type { Product } from '@/lib/data/products'
 import { parseAmount, lira } from '@/lib/journal'
-import { returnPreview, standard, type Terms, type TradeData } from '@/lib/trade'
+import { availableToReturn,openClaims,returnPreview, standard, type Terms, type TradeData } from '@/lib/trade'
+import {Warranty} from './warranty'
 
 const card = 'space-y-4 rounded-2xl border bg-card p-5 shadow-sm'
 const field = 'h-10 w-full rounded-lg border bg-background px-2 text-sm text-foreground'
 const amount = (cents:number) => lira(BigInt(cents))
 const stages = {ready:'Hazırlanıyor', shipped:'Yolda', delivered:'Teslim edildi'}
-const actions = {payment:'Tahsilat',return:'İade',ship:'Sevk',deliver:'Teslim'}
+const actions = {payment:'Tahsilat',return:'İade',ship:'Sevk',deliver:'Teslim',claim:'İnceleme',supplier:'Tedarikçiye gönderim',release:'Müşteriye teslim'}
 type Props = { busy:boolean; run:(body:Record<string,unknown>)=>Promise<boolean> }
 
 export function PriceEditor({customerId,product,initial=standard,busy,run}:Props & {
@@ -50,7 +51,7 @@ export function PriceEditor({customerId,product,initial=standard,busy,run}:Props
   </form>
 }
 
-function Order({sale,data,busy,run}:Props & {sale:Invoice;data:TradeData}) {
+function Order({sale,data,busy,run,initialClaim}:Props & {sale:Invoice;data:TradeData;initialClaim:string}) {
   const state = sale.wholesale!
   const [action,setAction]=useState<'payment'|'return'|'ship'|'deliver'>(
     state.received<state.gross?'payment':state.stage==='ready'?'ship':state.stage==='shipped'?'deliver':'return')
@@ -81,6 +82,7 @@ function Order({sale,data,busy,run}:Props & {sale:Invoice;data:TradeData}) {
         <span className="mt-1 block">{item.part.vehicle?
           [item.part.vehicle.make,item.part.vehicle.model,item.part.vehicle.engine,item.part.vehicle.from+'–'+item.part.vehicle.to,item.part.vehicle.source].join(' · '):'Araç seçilmedi'}</span>
       </span>}</p>)}
+    <Warranty key={initialClaim} initialClaim={initialClaim} sale={sale} data={data} busy={busy} run={run}/>
     {state.gross>0 && <form className="space-y-3" onSubmit={async e=>{
       e.preventDefault()
       if (disabled) return
@@ -105,7 +107,7 @@ function Order({sale,data,busy,run}:Props & {sale:Invoice;data:TradeData}) {
       {action==='return' && <>
         <select aria-label="İade ürünü" className={field} value={product} onChange={e=>setProduct(e.target.value)}>
           <option value="">Ürün seçin</option>
-          {state.items.map(i=><option key={i.id} value={i.id}>{sale.lines.find(l=>l.productId===i.id)?.product} · {i.id} · Kalan {i.quantity-(state.returned[i.id]??0)}</option>)}
+          {state.items.map(i=><option key={i.id} value={i.id}>{sale.lines.find(l=>l.productId===i.id)?.product} · {i.id} · Kalan {availableToReturn(state,i.id)}</option>)}
         </select>
         <label className="block">İade miktarı (temel birim)<Input type="number" min="1" step="1" value={qty||''} onChange={e=>setQty(Number(e.target.value))}/></label>
         {credit ? <p>Stok girişi +{qty} · İade tutarı {amount(credit.credit)} · Parasal iade {amount(credit.refund)}</p> :
@@ -122,7 +124,10 @@ function Order({sale,data,busy,run}:Props & {sale:Invoice;data:TradeData}) {
     </form>}
     {state.movements.map(m=><p className="border-t pt-2" key={m.requestId}>
       {new Date(m.time).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})} · {actions[m.kind]} {m.note}
-      {m.quantity ? ' · '+m.productId+' × '+m.quantity+' · '+amount(m.credit):''}
+      {m.kind==='claim'&&' · Dosya '+m.requestId.slice(0,8)+(m.serial?' · SN '+m.serial:'')}
+      {m.claimId&&' · Dosya '+m.claimId.slice(0,8)+(m.kind==='return'?' · Hasarlı, stok girişi yok':'')}
+      {m.resolution&&' · '+(m.resolution==='repaired'?'Onarıldı':'Reddedildi')}
+      {m.quantity ? ' · '+m.productId+' × '+m.quantity+(m.credit?' · '+amount(m.credit):''):''}
       {m.cash ? ' · '+m.account+' '+amount(m.cash):''}
     </p>)}
   </div>
@@ -134,6 +139,8 @@ export function Operations({sales,data,run,busy,focus,choose}:Props & {
   const orders=sales.filter(i=>i.wholesale).sort((a,b)=>b.issueDate.localeCompare(a.issueDate)||b.id.localeCompare(a.id))
   const current=orders.find(i=>i.id===focus)
   const [filter,setFilter]=useState('')
+  const [initialClaim,setInitialClaim]=useState('')
+  const pending=orders.flatMap(i=>openClaims(i.wholesale!).map(c=>({invoice:i,claim:c})))
   const costs=new Map(data.costs.map(row=>[row.invoice+':'+row.product,row.cost]))
   const groups=new Map<string,{name:string;net:number;cost:number;unknown:boolean}>()
   for(const i of orders) {
@@ -142,7 +149,7 @@ export function Operations({sales,data,run,busy,focus,choose}:Props & {
     row.net+=s.net
     for(const item of s.items) {
       const cost=costs.get(i.id+':'+item.id)
-      const units=item.quantity-(s.returned[item.id]??0)
+      const units=item.quantity-(s.returned[item.id]??0)+(s.damaged?.[item.id]??0)
       if(cost==null && units) row.unknown=true
       else row.cost+=units*Math.round(Number(cost)*100)
     }
@@ -151,6 +158,13 @@ export function Operations({sales,data,run,busy,focus,choose}:Props & {
   return <div id="islemler" className="grid items-start gap-5 lg:grid-cols-2">
     <section className={card}>
       <h2 className="font-semibold">Tahsilat, iade ve sevkiyat</h2>
+      {pending.length>0&&<details className="rounded-lg border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Açık garanti dosyaları · {pending.length}</summary>
+        <div className="max-h-56 divide-y overflow-auto">{pending.map(({invoice,claim})=>
+          <button key={claim.id} type="button" className="block w-full py-2 text-left hover:text-primary" onClick={()=>{setInitialClaim(claim.id);choose(invoice.id)}}>
+            {invoice.customer} · {invoice.id} · {claim.serial||claim.id.slice(0,8)} · {claim.supplier?'Tedarikçide':'İncelemede'}
+          </button>)}</div>
+      </details>}
       <select aria-label="Sevkiyat filtresi" className={field} value={filter} onChange={e=>{setFilter(e.target.value);choose('')}}>
         <option value="">Tüm aşamalar</option>
         {Object.entries(stages).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -160,10 +174,11 @@ export function Operations({sales,data,run,busy,focus,choose}:Props & {
         {orders.filter(i=>!filter||i.id===focus||(i.wholesale!.gross && i.wholesale!.stage===filter)).map(i=>
           <option key={i.id} value={i.id}>{i.id} · {i.customer} · {i.wholesale!.gross?stages[i.wholesale!.stage]:'Tam iade'}</option>)}
       </select>
-      {current && <Order key={current.id+':'+current.wholesale!.movements.length} sale={current} data={data} run={run} busy={busy}/>}
+      {current && <Order initialClaim={initialClaim} key={current.id+':'+current.wholesale!.movements.length} sale={current} data={data} run={run} busy={busy}/>}
     </section>
     <section className={card}>
       <h2 className="font-semibold">Müşteri kârlılığı</h2>
+      <p className="text-xs text-muted-foreground">Hasarlı iadeler satıştan düşülür. Satılabilir stoğa dönmeyen parçaların maliyeti korunur.</p>
       <p className="text-sm text-muted-foreground">Tüm dönemler · Yalnızca onaylı toptan satışlar. İade sonrası KDV hariç satıştan çıkış anındaki ürün maliyeti düşülür. Genel giderler hariçtir.</p>
       {!groups.size && <p>Henüz onaylı toptan satış yok.</p>}
       <div className="max-h-96 space-y-3 overflow-auto">{[...groups].sort((a,b)=>b[1].net-a[1].net).map(([id,g])=>

@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import {availableToReturn,openClaims} from '../../lib/trade'
 import {allowsAction,isStaff,staffRoles} from '../../lib/roles'
 import {workRoutes} from './work'
 import { HTTPException } from 'hono/http-exception'
@@ -35,7 +36,10 @@ const action = z.discriminatedUnion('kind',[
       partRevision:z.uuid().nullable().optional(),vehicleIndex:z.number().int().min(0).max(79).optional(),
     })).min(1).max(500)}),
   z.object({...change,kind:z.literal('payment'),amount:cents,account:id}),
-  z.object({...change,kind:z.literal('return'),productId:id,quantity:qty,account:id.optional(),note}),
+  z.object({...change,kind:z.literal('claim'),productId:id,quantity:qty,serial:z.string().trim().max(90).optional(),note}),
+  z.object({...change,kind:z.literal('supplier'),claimId:z.uuid(),note}),
+  z.object({...change,kind:z.literal('release'),claimId:z.uuid(),resolution:z.enum(['repaired','rejected']),note}),
+  z.object({...change,kind:z.literal('return'),productId:id,quantity:qty,account:id.optional(),claimId:z.uuid().optional(),note}),
   z.object({...change,kind:z.literal('ship'),note}),
   z.object({...change,kind:z.literal('deliver'),note}),
 ])
@@ -142,7 +146,22 @@ wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(a
     if (!state.gross) conflict('Satış tamamen iade edilmiş.')
     const movement:Movement = {kind:body.kind,author,date,time:new Date().toISOString(),requestId:body.requestId,
       fingerprint:JSON.stringify(body),note:'note' in body ? body.note : '',cash:0,credit:0,net:0}
-    if (body.kind==='ship') {
+    if (body.kind==='claim'){
+      if(state.stage!=='delivered') conflict('Önce teslim kaydını tamamlayın.')
+      if(body.quantity>availableToReturn(state,body.productId)) conflict('İade veya inceleme dışındaki miktar yetersiz.')
+      if(body.serial&&body.quantity!==1) conflict('Seri numaralı parçaları ayrı kaydedin.')
+      if(body.serial&&openClaims(state).some(c=>c.serial===body.serial&&c.productId===body.productId))
+        conflict('Bu seri numarası zaten incelemede.')
+      movement.productId=body.productId
+      movement.quantity=body.quantity
+      movement.serial=body.serial
+    }else if(body.kind==='supplier'||body.kind==='release'){
+      const claim=openClaims(state).find(c=>c.id===body.claimId)
+      if(!claim) conflict('Açık inceleme kaydı bulunamadı.')
+      if(body.kind==='supplier'&&claim.supplier) conflict('Tedarikçiye gönderim zaten kaydedildi.')
+      movement.claimId=claim.id
+      if(body.kind==='release') movement.resolution=body.resolution
+    }else if (body.kind==='ship') {
       if (state.stage!=='ready') conflict('Sevk zaten işlendi.')
       state.stage='shipped'
     } else if (body.kind==='deliver') {
@@ -152,14 +171,17 @@ wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(a
       if (body.amount>state.gross-state.received) conflict('Tutar kalan borcu aşıyor.')
       movement.cash=body.amount
     } else {
-      const preview = returnPreview(state,body.productId,body.quantity)
+      const preview = returnPreview(state,body.productId,body.quantity,body.claimId)
       if (!preview) conflict('İade miktarı satış miktarını aşıyor.')
       const [out] = await tx.select().from(stockMovements).where(and(eq(stockMovements.tenantId,tenant),
         eq(stockMovements.relatedDocType,'invoice'),eq(stockMovements.relatedDocId,sale.id),
         eq(stockMovements.productId,body.productId),eq(stockMovements.type,'out')))
       if (!out) conflict('Orijinal stok çıkışı bulunamadı.')
       await tx.select({id:products.id}).from(products).where(and(eq(products.tenantId,tenant),eq(products.id,out.productId))).for('update')
-      await tx.insert(stockMovements).values({tenantId:tenant,warehouseId:out.warehouseId,productId:out.productId,
+      if(body.claimId){
+        movement.claimId=body.claimId
+        state.damaged={...state.damaged,[body.productId]:(state.damaged?.[body.productId]??0)+body.quantity}
+      }else await tx.insert(stockMovements).values({tenantId:tenant,warehouseId:out.warehouseId,productId:out.productId,
         type:'in',qty:String(body.quantity),unitCost:out.unitCost,relatedDocType:'wholesale_return',
         relatedDocId:sale.id,note:body.note,createdBy:author})
       movement.productId=body.productId

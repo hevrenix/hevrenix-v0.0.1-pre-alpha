@@ -2,6 +2,28 @@ import { expect, it } from 'vitest'
 import { openSales, repeatSale, termDate } from '../../../lib/wholesale'
 import type { Invoice } from '../../../lib/data/invoices'
 import { quote, standard, totals, returnPreview, type WholesaleState } from '../../../lib/trade'
+import {warrantyEnd,openClaims,availableToReturn} from '../../../lib/trade'
+
+it('clamps warranty dates to the last day of the target month',()=>{
+  expect(warrantyEnd('2024-02-29',12)).toBe('2025-02-28')
+  expect(warrantyEnd('2023-12-31',2)).toBe('2024-02-29')
+  expect(warrantyEnd('2024-01-01',0)).toBeNull()
+})
+
+it('reserves pending claims and releases only the matching case',()=>{
+  const items=[quote('a',100,2000,standard,3,'base')]
+  const s:WholesaleState={...totals(items),items,returned:{},received:0,requestId:'sale',fingerprint:'x',stage:'delivered',movements:[]}
+  const m={author:'user',time:'',date:'2026-03-01',note:'defect',cash:0,net:0,credit:0,fingerprint:'x'}
+  for(const requestId of ['1','2']) s.movements.push({...m,kind:'claim',requestId,productId:'a',quantity:1})
+  expect(availableToReturn(s,'a')).toBe(1)
+  expect(returnPreview(s,'a',2)).toBeNull()
+  expect(returnPreview(s,'a',2,'1')).toBeNull()
+  expect(returnPreview(s,'a',1,'1')).toMatchObject({credit:120,refund:0})
+  s.movements.push({...m,kind:'release',resolution:'rejected',requestId:'3',claimId:'1'})
+  expect(openClaims(s).map(c=>c.id)).toEqual(['2'])
+  expect(availableToReturn(s,'a')).toBe(2)
+  expect(returnPreview(s,'a',1,'1')).toBeNull()
+})
 
 const sale: Invoice = {
   id:'1', customer:'A', issueDate:'2026-12-01', dueDate:'2026-12-31', status:'sent', note:'',

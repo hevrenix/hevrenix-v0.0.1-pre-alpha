@@ -151,7 +151,7 @@ function Workspace() {
       toast.error(error instanceof Error ? error.message : 'Kaydı kontrol edin.')
       return false
     } finally {
-      const stock=body.kind==='sale'||body.kind==='return'
+      const stock=body.kind==='sale'||body.kind==='return'&&!body.claimId
       const cash=body.kind==='payment'||body.kind==='return'
       const keys:string[]=[]
       if (!applied) keys.push('wholesale')

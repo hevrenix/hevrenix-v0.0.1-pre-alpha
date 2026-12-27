@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest'
 import {accountRoles,allowsAction,isRole,isStaff} from '../../../lib/roles'
 
 describe('Toptan satış yetkileri',()=>{
-  const actions=['price','sale','payment','ship','deliver','return']
+  const actions=['price','sale','payment','ship','deliver','return','claim','supplier','release']
   const expected={
     admin:actions,manager:actions,sales:[],counter:['sale'],cashier:['payment'],warehouse:['ship','deliver'],
   }

@@ -198,8 +198,39 @@ async function main() {
   assert.equal(posting.issues.length,0)
   assert.equal(posting.debit,posting.credit)
   assert.equal(posting.balance.find(b=>b.code==='120')?.net,BigInt(0))
-  await call('/wholesale',{...move('return',4),productId,quantity:2,account:cashAccount.id})
-  assert.equal(await stock(),startQty)
+  const credentials={email:'warranty@example.test',password:'Local test only 4321'}
+  await call('/users',{...credentials,name:'Test warranty',role:'manager'},201)
+  token=(await call('/auth/login',{...credentials,tenantSlug:'demo'})).token
+  const claim={...move('claim',4),productId,quantity:1,serial:'SN-01'}
+  const pending=await call('/wholesale',claim)
+  assert.equal(pending.state.gross,3694)
+  assert.equal(pending.state.received,3694)
+  assert.equal(await stock(),startQty-2)
+  await call('/wholesale',{...claim,...move('claim',5)},409)
+  await call('/wholesale',{...move('return',5),productId,quantity:2,account:cashAccount.id},409)
+  const claimId=claim.requestId
+  await call('/wholesale',{...move('supplier',5),claimId})
+  await call('/wholesale',{...move('supplier',6),claimId},409)
+  const damage={...move('return',6),claimId,productId,quantity:1}
+  await call('/wholesale',damage,409)
+  await call('/wholesale',{...damage,quantity:2,account:cashAccount.id},409)
+  const approve=()=>call('/wholesale',{...damage,account:cashAccount.id})
+  const [approved,duplicate]=await Promise.all([approve(),approve()])
+  assert.equal(approved.state.movements.length,7)
+  assert.equal(duplicate.state.damaged[productId],1)
+  assert.equal(await stock(),startQty-2)
+  await call('/wholesale',{...move('release',7),claimId,resolution:'repaired'},409)
+  const repaired={...move('claim',7),productId,quantity:1}
+  await call('/wholesale',repaired)
+  await call('/wholesale',{...move('release',8),claimId:repaired.requestId,resolution:'repaired'})
+  await call('/wholesale',{...move('return',9),productId,quantity:1,account:cashAccount.id})
+  assert.equal(await stock(),startQty-1)
+  const finalSource:Source=(await call('/reports/sales-ledger')).find((s:Source)=>s.id===invoice)
+  assert.equal(salesLedger([finalSource]).issues.length,0)
+  const finalMargin=(await call('/reports/margins?from=1900-01-01&to=2099-12-31')).find((r:{id:string})=>r.id===productId)
+  assert.equal(finalMargin.revenue,'6000')
+  assert.equal(finalMargin.cost,'6180')
+  console.log('Warranty quarantine, duplicate refund prevention, repair, retained cost and ledger OK')
   console.log('Wholesale prices, dispatch, partial receipt, duplicate prevention, refunds and ledger OK')
   const archive = await backup()
   await sql`create database erp_restore`
