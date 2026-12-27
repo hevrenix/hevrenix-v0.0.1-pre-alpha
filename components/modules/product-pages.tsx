@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { emptyFilters, filterProducts, productsPerPage } from './product-filter'
 import { parseDecimal } from './form-number'
 import { CatalogExcel } from './excel-actions'
+import { ProductLabels } from './product-labels'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -109,6 +110,7 @@ export function ProductsPageClient() {
   return (
     <>
       <PageHeader title="Ürünler" description="Ürün kartları, fiyatlar ve stok durumu.">
+        {isManager&&!isLoading&&!isError&&<ProductLabels products={filtered} catalog={products}/>}
         {!isLoading && (!isError || products.length > 0) && <CatalogExcel products={filtered} catalog={products} />}
         {isManager && <Button render={<Link href="/urunler/yeni"><Plus />Yeni ürün</Link>} />}
       </PageHeader>
