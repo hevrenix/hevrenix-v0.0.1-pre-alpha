@@ -87,7 +87,7 @@ const editorLabels = {
 type EditorProps = { close?: () => void } & (
   | { kind: 'invoice'; invoice?: Invoice; copy?: boolean }
   | { kind: 'quotation'; quotation?: Quotation }
-  | { kind: 'purchase' }
+  | { kind: 'purchase'; plan?: import('@/lib/reorder').Suggestion[] }
 )
 
 export function DocumentEditor(props: EditorProps) {
@@ -122,6 +122,9 @@ export function DocumentEditor(props: EditorProps) {
   const submitting = useRef(false)
   const [lines, setLines] = useState(() => source?.lines.length ? source.lines.map((line, id) => ({
     id, product: reference(line.product, line.productId), quantity: String(line.quantity), unitPrice: String(line.unitPrice), taxRate: String(line.taxRate),
+  })) : props.kind === 'purchase' && props.plan?.length ? props.plan.map((row, id) => ({
+    id, product: reference(row.name, row.id, row.name + ' · ' + row.sku),
+    quantity: String(row.quantity), unitPrice: row.cost ? String(row.cost) : '', taxRate: String(row.tax),
   })) : [{ id: 0, ...emptyLine }])
   const nextId = useRef(lines.length)
   const quantityFields = useRef(new Map<number, HTMLInputElement>())

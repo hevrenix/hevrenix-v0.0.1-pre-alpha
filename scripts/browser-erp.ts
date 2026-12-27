@@ -157,6 +157,19 @@ async function main() {
     await page.getByRole('button',{name:'Giriş yap'}).click()
     assert.equal((await login).status(),200,'Login HTTP status')
     await page.getByRole('heading',{name:'Genel Bakış'}).waitFor()
+    if(process.argv[2]==='reorder'){
+      await sql`update products set reorder_point=10 where sku='UI-100'`
+      await page.getByRole('link',{name:'Satın Alma',exact:true}).first().click()
+      await page.getByRole('link',{name:'Satın alma önerileri'}).click()
+      await page.getByLabel('Parça ara').fill('UI-100')
+      await page.getByLabel('UI-100 seç').check()
+      await page.getByRole('button',{name:'Sipariş hazırla'}).click()
+      assert.equal(await page.getByLabel('Miktar',{exact:true}).inputValue(),'5')
+      assert.equal(await page.getByLabel('Birim fiyat (₺)').inputValue(),'27')
+      await sql`update products set reorder_point=2 where sku='UI-100'`
+      console.log('Purchase suggestion to editable order OK')
+      return
+    }
     if(process.argv[2]==='retail'){
       await page.getByRole('link',{name:'Hızlı Satış',exact:true}).first().click()
       const scanner=page.getByLabel('Barkod veya stok kodu')

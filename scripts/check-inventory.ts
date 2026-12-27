@@ -75,12 +75,24 @@ async function main() {
   const receive = (lineId: string, receivedQty: number, status = 200) =>
     call(path + '/receive', { lines: [{ lineId, receivedQty }] }, status)
   await receive(lines[0].id, 0.1)
+  await call('/purchase-orders/suggestions?days=0', undefined, 400)
+  await sql`update products set reorder_point=15 where id=${product.id}`
+  const suggestion = async () => (await call('/purchase-orders/suggestions')).suggestions
+    .find((r: {id:string}) => r.id === product.id)
+  const partial = await suggestion()
+  assert.equal(partial.stock, 10.6)
+  assert.equal(partial.incoming, 3.15)
+  assert.equal(partial.quantity, 1.25)
   const receiptHistory = () => sql`select id, qty, created_by, created_at from stock_movements
     where related_doc_type='purchase_order' and related_doc_id=${purchase.id} order by created_at,id`
   const [original] = await receiptHistory()
   assert.equal(Number(original.qty), 0.1)
   const receipts = await Promise.all([receive(lines[0].id, 2), receive(lines[1].id, 1.25)])
   assert.deepEqual(receipts.map(receipt => receipt.status).sort(), ['partial', 'received'])
+  const complete = await suggestion()
+  assert.equal(complete.incoming, 0)
+  assert.equal(complete.quantity, 1.25)
+  await sql`update products set reorder_point=3 where id=${product.id}`
   await receive(lines[0].id, 2)
   const history = await receiptHistory()
   assert.deepEqual(history.find(item => item.id === original.id), original, 'Partial receipt must preserve the original movement')

@@ -48,6 +48,7 @@ function LoadError({ retry }: { retry: () => void }) {
 }
 
 export function PurchasesPageClient() {
+  const { isManager } = useAuth()
   const { purchases, products, hydrated, collectionErrors, refreshPurchases } = useErpCollections()
   const catalog = useCatalog(products)
   const [query, setQuery] = useState('')
@@ -89,6 +90,7 @@ export function PurchasesPageClient() {
             received, remaining, line.unitPrice, line.taxRate, purchaseStatusMeta[order.status].label]
         })),
       }]} />}
+      {isManager && <Button variant="outline" render={<Link href="/satin-alma/oneriler">Satın alma önerileri</Link>} />}
       <NewOrderLink />
     </PageHeader>
     {collectionErrors.purchases ? <LoadError retry={refreshPurchases} />

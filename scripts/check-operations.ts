@@ -185,6 +185,9 @@ async function main() {
   assert.equal(await stock(),startQty-4)
   await call('/wholesale',{...back,account:cashAccount.id})
   assert.equal(await stock(),startQty-2)
+  const netSales = async () => (await call('/purchase-orders/suggestions?days=1&horizon=180'))
+    .suggestions.find((r:{id:string}) => r.id===productId)?.sold ?? 0
+  assert.equal(await netSales(),3) // One counter sale plus two remaining wholesale units.
   await call('/wholesale',{...move('return',4),productId,quantity:3,account:cashAccount.id},409)
   const doc=await call('/invoices/'+invoice)
   assert.equal(doc.wholesale.gross,3694)
@@ -231,6 +234,7 @@ async function main() {
   assert.equal(salesLedger([finalSource]).issues.length,0)
   const finalMargin=(await call('/reports/margins?from=1900-01-01&to=2099-12-31')).find((r:{id:string})=>r.id===productId)
   assert.equal(finalMargin.revenue,'6000')
+  assert.equal(await netSales(),1) // The counter sale remains after the wholesale refunds.
   assert.equal(finalMargin.cost,'6180')
   console.log('Warranty quarantine, duplicate refund prevention, repair, retained cost and ledger OK')
   console.log('Wholesale prices, dispatch, partial receipt, duplicate prevention, refunds and ledger OK')

@@ -12,6 +12,8 @@ import { createStockInForPurchaseOrder } from '../lib/rules'
 import { created, fail, ok, pagination } from '../lib/http'
 import { requireRole } from '../middleware/auth'
 import { validate } from '../middleware/validate'
+import { istanbulDate } from '../../lib/data/follow-up'
+import { planOrder, type Suggestion } from '../../lib/reorder'
 
 const purchaseStatus = z.enum(['draft','ordered','partial','received','cancelled'])
 const referenceId = z.string().trim().min(1).max(20).nullish()
@@ -97,6 +99,58 @@ purchaseOrdersRoutes.get('/', async (c) => {
     })),
     { total, page, limit, pages: Math.ceil(total / limit) },
   )
+})
+
+purchaseOrdersRoutes.get('/suggestions', requireRole('admin', 'manager'), async c => {
+  const tenant = c.get('tenantId')
+  if (!tenant) return fail(c, 403, 'İşletme gerekli.')
+  const period = z.object({
+    days: z.coerce.number().int().min(1).max(365).default(30),
+    horizon: z.coerce.number().int().min(1).max(180).default(14),
+  }).safeParse(c.req.query())
+  if (!period.success) return fail(c, 400, 'Geçersiz gün sayısı.')
+  const { days, horizon } = period.data
+  const today = istanbulDate()
+  const from = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10)
+  const rows = await db.execute(sql`
+    with sales as (
+      select l.product_id, sum(l.quantity - coalesce((i.wholesale->'returned'->>l.product_id)::numeric,0)) sold
+      from invoices i join invoice_lines l on l.invoice_id=i.id
+      where i.tenant_id=${tenant} and i.status in ('sent','paid','overdue')
+        and i.issue_date between ${from}::date and ${today}::date
+      group by l.product_id
+    ), balances as (
+      select product_id, sum(case when type='out' then -qty else qty end) stock
+      from stock_movements where tenant_id=${tenant} group by product_id
+    ), inbound as (
+      select l.product_id, sum(l.quantity-coalesce(l.received_qty,0)) incoming,
+        bool_or(o.expected_date < ${today}::date) late
+      from purchase_orders o join purchase_order_lines l on l.purchase_order_id=o.id
+      where o.tenant_id=${tenant} and o.status in ('ordered','partial')
+        and l.quantity > coalesce(l.received_qty,0)
+      group by l.product_id
+    )
+    select p.id,p.name,p.sku,p.unit,p.cost_price,p.tax_rate,p.reorder_point,
+      concat_ws(' ',p.brand,p.barcode,p.part->>'makerCode',p.part->>'oem') codes,
+      p.part->>'shelf' shelf,s.sold,b.stock,a.incoming,a.late
+    from products p left join sales s on s.product_id=p.id
+      left join balances b on b.product_id=p.id left join inbound a on a.product_id=p.id
+    where p.tenant_id=${tenant} and p.status='active'
+      and (s.sold>0 or p.reorder_point>coalesce(b.stock,0))
+  `)
+  const suggestions: Suggestion[] = []
+  for (const r of rows) {
+    const demand = { unit: String(r.unit), stock: Number(r.stock), minimum: Number(r.reorder_point),
+      sold: Number(r.sold), incoming: Number(r.incoming) }
+    const plan = planOrder(demand, days, horizon)
+    if (!plan.shortage) continue
+    suggestions.push({ ...demand, ...plan, id: String(r.id), name: String(r.name), sku: String(r.sku),
+      codes: String(r.codes), shelf: String(r.shelf ?? ''), cost: Number(r.cost_price),
+      tax: Number(r.tax_rate), late: !!r.late })
+  }
+  suggestions.sort((a,b) => Number(b.stock <= 0) - Number(a.stock <= 0)
+    || (a.coverage ?? Infinity) - (b.coverage ?? Infinity) || a.sku.localeCompare(b.sku,'tr'))
+  return ok(c, { from, today, suggestions })
 })
 
 purchaseOrdersRoutes.get('/:id', async (c) => {
