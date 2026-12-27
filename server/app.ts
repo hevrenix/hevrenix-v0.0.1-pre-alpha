@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { wholesaleRoutes } from './routes/wholesale'
+import {vehicleRoutes} from './routes/vehicles'
 import {isStaff} from '../lib/roles'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
@@ -85,6 +86,7 @@ app.route('/audit-logs', auditRoutes)
 app.route('/products', productsRoutes)
 app.route('/invoices', invoicesRoutes)
 app.route('/wholesale', wholesaleRoutes)
+app.route('/vehicles',vehicleRoutes)
 app.route('/quotations', quotationsRoutes)
 app.route('/purchase-orders', purchaseOrdersRoutes)
 app.route('/current-accounts', currentAccountsRoutes)

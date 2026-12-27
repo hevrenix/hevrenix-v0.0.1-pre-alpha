@@ -120,6 +120,25 @@ async function main() {
       assert.equal(result.wholesale.received,0)
       assert.deepEqual(Object.values(result.wholesale.damaged),[1])
       console.log('Browser warranty intake, supplier and damaged return OK')
+      await page.locator('#buyer').selectOption({index:1})
+      await page.getByRole('button',{name:'Araç bul',exact:true}).click()
+      await page.getByRole('button',{name:'Yeni araç',exact:true}).click()
+      for(const [key,value] of [['Plaka','35 DEN 789'],['Marka','Deneme'],['Model','Mobil'],['Model yılı','2018'],['Motor','1.6']]){
+        await page.getByLabel(key,{exact:true}).filter({visible:true}).first().fill(value)
+      }
+      await page.getByRole('button',{name:'Aracı kaydet'}).click()
+      await page.getByText(/Onaylı satış bu araca bağlanacak/).waitFor()
+      await page.getByLabel('Ürün ara').fill('UI-100')
+      await page.locator('section button[aria-label$=" ekle"]:enabled').first().click()
+      await page.getByRole('button',{name:'Toptan satışı onayla'}).click()
+      await page.getByText('Satış kaydedildi.',{exact:true}).or(page.getByText(/Satış onaylandı/)).first().waitFor()
+      await page.reload()
+      await page.getByRole('button',{name:'Araç bul',exact:true}).click()
+      await page.getByLabel('Plaka veya şasi ara').fill('35-den-789')
+      await page.getByRole('button',{name:/35DEN789/}).click()
+      await page.getByText('Araç geçmişi · 1 satış').waitFor()
+      await page.getByText(/UI-100.*OEM 0001/).waitFor()
+      console.log('Vehicle registration and part history after reload OK')
       return
     }
     page.setDefaultTimeout(9000)

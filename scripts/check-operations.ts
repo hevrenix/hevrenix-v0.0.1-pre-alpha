@@ -139,6 +139,8 @@ async function main() {
   await call('/wholesale',{...order,items:[{...item,partRevision:crypto.randomUUID()}]},409)
   await call('/wholesale',{...order,items:[{...item,vehicleIndex:1}]},409)
   token=sessions.counter
+  await call('/vehicles/search',{customerId,term:''},403)
+  await call('/vehicles/save',{},403)
   const desk=await call('/wholesale/work')
   assert(desk.customers.some((c:{id:string})=>c.id===customerId))
   const lookup=await call('/wholesale/lookup',{customerId,search:'TT-100',page:0})
@@ -232,6 +234,30 @@ async function main() {
   assert.equal(finalMargin.cost,'6180')
   console.log('Warranty quarantine, duplicate refund prevention, repair, retained cost and ledger OK')
   console.log('Wholesale prices, dispatch, partial receipt, duplicate prevention, refunds and ledger OK')
+  const registration={customerId,plate:'34 tst 0123',vin:'TEST1234567890123',make:'Test',model:'A',engine:'1.3',year:2016}
+  const register=(vehicle:typeof registration,status=200,previous?:{id:string;revision:string})=>
+    call('/vehicles/save',{vehicle,previous},status)
+  const car=await register(registration)
+  assert.equal(car.plate,'34TST0123')
+  await register({...registration,vin:'',plate:'34-TST-0123'},409)
+  await register({...registration,plate:''},409)
+  const byVin=await call('/vehicles/search',{term:'7890123',customerId:''})
+  assert.equal(byVin.rows[0].id,car.id)
+  const ref={id:car.id,revision:car.revision}
+  const changed=await register({...registration,plate:'06 TST 123',year:2021},200,ref)
+  await register(registration,409,ref)
+  await sql`update products set part=${JSON.stringify(card)}::jsonb where id=${productId}`
+  const vehicleSale={...order,requestId:crypto.randomUUID(),items:[{...item,unit:'base',quantity:1,price:1620}]}
+  await call('/wholesale',{...vehicleSale,customerVehicle:ref},409)
+  await call('/wholesale',{...vehicleSale,customerVehicle:changed},409)
+  const corrected=await register(registration,200,changed)
+  const linked=await call('/wholesale',{...vehicleSale,customerVehicle:corrected})
+  const linkedInvoice=await call('/invoices/'+linked.id)
+  assert.deepEqual(linkedInvoice.wholesale.customerVehicle,{id:car.id,revision:corrected.revision})
+  await call('/wholesale',{...move('return',0),invoice:linked.id,productId,quantity:1})
+  await sql`update products set part=null where id=${productId}`
+  assert.equal(await stock(),startQty-1)
+  console.log('Vehicle lookup, uniqueness, stale revision, fitment mismatch and sale link OK')
   const archive = await backup()
   await sql`create database erp_restore`
   const target = postgres(process.env.DATABASE_URL!.replace(/\/postgres$/, '/erp_restore'),{max:1})

@@ -16,8 +16,9 @@ const tables = [
   'journal_entries','journal_closings','counter_sales','instruments',
   'employees','employee_leaves',
   'wholesale_prices',
+  'customer_vehicles',
 ]
-const header = 'adakan-erp-v3'
+const header = 'adakan-erp-v4'
 export async function backup(dir = process.env.BACKUP_DIR ?? './backups') {
   if (!dir) throw new Error('BACKUP_DIR gerekli')
   await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -69,7 +70,8 @@ export async function restore(file: string, target: typeof sql) {
     let sections = tables
     try {
       for await (const line of lines) {
-        if (index === -2 && [header,'adakan-erp-v1','adakan-erp-v2'].includes(line)) {
+        if (index === -2 && [header,'adakan-erp-v1','adakan-erp-v2','adakan-erp-v3'].includes(line)) {
+          if (line === 'adakan-erp-v3') sections = tables.slice(0, tables.indexOf('customer_vehicles'))
           if (line === 'adakan-erp-v2') sections = tables.slice(0, tables.indexOf('wholesale_prices'))
           if (line === 'adakan-erp-v1') sections = tables.slice(0, tables.indexOf('journal_entries'))
           index++

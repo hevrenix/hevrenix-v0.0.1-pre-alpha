@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { clearFilter, counterPageSize, type CounterResults } from '@/lib/auto-parts'
 import { PartDetails, PartEditor, VehicleFilters } from './parts'
+import {Garage} from './garage'
+import {vehicleFits,type CustomerVehicle} from '@/lib/customer-vehicles'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api/client'
 import { factor, quote, standard, totals, type TradeData, type Unit } from '@/lib/trade'
@@ -52,6 +54,8 @@ function Workspace() {
   },[focus,trade.data,invoices.data])
   const router = useRouter()
   const [account, setAccount] = useState('')
+  const [garage,setGarage]=useState<CustomerVehicle|null>(null)
+  const [savingVehicle,setSavingVehicle]=useState(false)
   const [search, setSearch] = useState('')
   const [filter,setFilter]=useState(clearFilter)
   const [partId,setPartId]=useState('')
@@ -104,6 +108,7 @@ function Workspace() {
 
   const customers = accounts.data.filter(a => a.type === 'customer')
   const customer = customers.find(a => a.id === account)
+  const linked=garage?.customerId===account?garage:null
   const history = invoices.data.filter(i => !account || i.currentAccountId === account)
   const last = account && history.filter(i => ['paid','sent','overdue'].includes(i.status))
     .sort((a,b) => b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id))[0]
@@ -142,7 +147,7 @@ function Workspace() {
         applied=true
       }
       if (body.kind==='sale') {
-        setCart({});setNote('');setUnits({});setChoices({});setFocus(result.id)
+        setCart({});setNote('');setUnits({});setChoices({});setGarage(null);setFocus(result.id)
       }
       if (body.kind==='price') setEdit('')
       toast.success(body.kind==='sale'?'Satış onaylandı. Stok çıkışı oluşturuldu.':'İşlem kaydedildi.')
@@ -179,8 +184,10 @@ function Workspace() {
     if (!customer || !lines.length || invalid || missing || create.isPending || create.isSuccess) return
     if (todayTR() !== today) return toast.error('Gün değişti. Tarihleri kontrol edin.')
     if (!confirm(customer.name + ' · ' + money(total) + ' · Vade ' + due +
+      (linked?(final?'\nAraç · '+(linked.plate||linked.vin.slice(-6))+' · '+linked.make+' '+linked.model:'\nStandart taslak araç geçmişine eklenmez.'):'')+
       (final?'\nSatış kesinleşir ve stoktan düşer. Tahsilat yapılmaz.':'\nTaslak kaydı stoktan düşer. Tahsilat yapılmaz.') + (overLimit ? '\nCari limit aşılacak.' : ''))) return
     if (final) return run({kind:'sale',customerId:customer.id,issueDate:today,dueDate:due,note,
+      customerVehicle:linked?{id:linked.id,revision:linked.revision}:undefined,
       items:items.map((item,i)=>{
         const part=selected[i].part
         const choice=part&&choices[part.revision]
@@ -196,7 +203,7 @@ function Workspace() {
     }
   }
 
-  return <fieldset disabled={busy||create.isPending} className="mx-auto w-full min-w-0 max-w-7xl space-y-5">
+  return <fieldset disabled={busy||create.isPending||savingVehicle} className="mx-auto w-full min-w-0 max-w-7xl space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="text-xs font-semibold tracking-widest text-teal-600 dark:text-teal-400">HEVRENIX · OTO YEDEK PARÇA</p>
         <h1 className="text-2xl font-semibold tracking-tight">Toptan Satış</h1></div>
@@ -207,7 +214,7 @@ function Workspace() {
         <select id="buyer" className={field+' mt-1 text-foreground'} value={account}
           disabled={create.isPending} onChange={e => {
             if (Object.keys(cart).length && !confirm('Müşteriyi değiştirince sepet temizlenecek. Devam edilsin mi?')) return
-            setAccount(e.target.value); setCart({}); setNote('');setEdit('');setUnits({});setChoices({});setFocus('')
+            setAccount(e.target.value); setGarage(null);setCart({}); setNote('');setEdit('');setUnits({});setChoices({});setFocus('')
           }}>
           <option value="">Tüm müşteriler</option>
           {customers.map(a => <option key={a.id} value={a.id}>{a.name} · {a.taxNumber || a.id}</option>)}
@@ -221,6 +228,16 @@ function Workspace() {
         <p className="mt-2 text-2xl font-semibold tabular-nums text-amber-300">{money(open.late/100)}</p>
         <a className="text-xs text-teal-300" href="#vadeler">Tahsilat listesini gör ↓</a></div>
     </section>
+    <Garage account={account} customers={customers} invoices={invoices.data} selected={linked} saving={setSavingVehicle}
+      select={v=>{
+        if(v&&v.customerId!==account){
+          if(Object.keys(cart).length&&!confirm('Araç müşterisine geçerken sepet temizlenecek. Devam edilsin mi?')) return
+          setAccount(v.customerId);setCart({});setNote('');setEdit('');setUnits({});setFocus('')
+        }
+        if(v?.revision!==linked?.revision) setChoices({})
+        setGarage(v)
+      }}
+      show={id=>{setFocus(id);document.getElementById('islemler')?.scrollIntoView()}}/>
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <section className={panel}>
         <div className="flex items-center justify-between"><h2 className="font-semibold">Parça tezgâhı</h2>
@@ -307,9 +324,10 @@ function Workspace() {
               <select className={field} aria-label={p.name+' için araç kaydı'} value={choices[p.part.revision]??''}
                 onChange={e=>setChoices({...choices,[p.part!.revision]:e.target.value})}>
                 <option value="">Araç seçilmedi · Sadece parça kodu</option>
-                {p.part.vehicles.map((v,j)=><option key={j} value={j}>{v.make} {v.model} · {v.engine} · {v.from}–{v.to} · {v.source}</option>)}
+                {p.part.vehicles.map((v,j)=><option key={j} value={j} disabled={!!linked&&!vehicleFits(v,linked)}>{v.make} {v.model} · {v.engine} · {v.from}–{v.to} · {v.source}</option>)}
               </select>
               <p className="text-muted-foreground">Araç bilgisi yalnızca onaylı toptan satışa kaydedilir.</p>
+              {linked&&!p.part.vehicles.some(v=>vehicleFits(v,linked))&&<p className="text-destructive">Seçilen araçla eşleşen uyum kaydı yok. Kodla satıştan önce kontrol edin.</p>}
             </>}
           </div>}
           <select className="h-9 rounded-lg border bg-background" aria-label={p.name+' ambalajı'} value={unit(p.id)}

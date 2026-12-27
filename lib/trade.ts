@@ -36,6 +36,7 @@ export type Movement = {
   account?:string
 }
 export type WholesaleState = {
+  customerVehicle?:{id:string;revision:string}
   requestId:string
   fingerprint:string
   items:TradeItem[]

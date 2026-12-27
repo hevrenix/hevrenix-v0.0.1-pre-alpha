@@ -130,6 +130,25 @@ export const productCategories = pgTable(
   }),
 )
 
+export const customerVehicles=pgTable('customer_vehicles',{
+  id:uuid('id').defaultRandom().primaryKey(),
+  tenantId:uuid('tenant_id').notNull().references(()=>tenants.id),
+  customerId:varchar('customer_id',{length:20}).notNull().references(()=>currentAccounts.id),
+  plate:varchar('plate',{length:16}),
+  vin:varchar('vin',{length:17}),
+  make:varchar('make',{length:90}).notNull(),
+  model:varchar('model',{length:90}).notNull(),
+  year:integer('year').notNull(),
+  engine:varchar('engine',{length:90}).notNull(),
+  revision:uuid('revision').defaultRandom().notNull(),
+  updatedAt:timestamp('updated_at').defaultNow().notNull(),
+},t=>({
+  byCustomer:index('vehicle_customer_idx').on(t.tenantId,t.customerId),
+  plate:uniqueIndex('vehicle_plate_idx').on(t.tenantId,t.plate),
+  vin:uniqueIndex('vehicle_vin_idx').on(t.tenantId,t.vin),
+  identity:check('vehicle_identity',sql`${t.plate} is not null or ${t.vin} is not null`),
+}))
+
 export const products = pgTable(
   'products',
   {

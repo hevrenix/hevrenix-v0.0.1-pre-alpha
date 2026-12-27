@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import {vehicleFits,vehicleRef} from '../../lib/customer-vehicles'
+import {customerVehicles} from '../db/schema'
 import {availableToReturn,openClaims} from '../../lib/trade'
 import {allowsAction,isStaff,staffRoles} from '../../lib/roles'
 import {workRoutes} from './work'
@@ -31,6 +33,7 @@ const note = z.string().trim().min(1).max(300)
 const action = z.discriminatedUnion('kind',[
   z.object({kind:z.literal('price'),customerId:id,productId:id,terms}),
   z.object({...request,kind:z.literal('sale'),customerId:id,issueDate:z.iso.date(),dueDate:z.iso.date(),
+    customerVehicle:vehicleRef.optional(),
     note:z.string().trim().max(500),items:z.array(z.object({
       id,unit:z.enum(['base','pack','box']),count:qty,quantity:qty,price:cents,tax:z.number().int().min(0).max(10000),
       partRevision:z.uuid().nullable().optional(),vehicleIndex:z.number().int().min(0).max(79).optional(),
@@ -69,6 +72,7 @@ wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(a
   const body = c.get('validatedBody') as z.infer<typeof action>
   const role=c.get('user')?.role??''
   if(!allowsAction(role,body.kind)) return fail(c,403,'Bu işlem için yetkiniz yok.')
+  if(isStaff(role)&&body.kind==='sale'&&body.customerVehicle) return fail(c,403,'Araç kaydı için yönetici gerekli.')
   if(role==='counter'&&body.kind==='sale'&&body.dueDate!==body.issueDate)
     return fail(c,403,'Vade tanımlamak için yönetici gerekli.')
   const result = await saveDocument(async tx=>{
@@ -104,10 +108,17 @@ wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(a
       if (body.issueDate !== date || body.dueDate < date) conflict('Satış tarihini ve vadeyi yenileyin.')
       const prices = await tx.select().from(wholesalePrices).where(and(eq(wholesalePrices.tenantId,tenant),
         eq(wholesalePrices.customerId,customer.id),inArray(wholesalePrices.productId,ids)))
+      const ref=body.customerVehicle
+      const registered=ref?(await tx.select().from(customerVehicles).where(and(
+        eq(customerVehicles.id,ref.id),eq(customerVehicles.revision,ref.revision),
+        eq(customerVehicles.tenantId,tenant),eq(customerVehicles.customerId,customer.id)
+      )).for('share'))[0]:null
+      if(ref&&!registered) conflict('Araç kaydı değişti veya müşteriye ait değil. Aracı yeniden seçin.')
       const items=body.items.map(({partRevision,vehicleIndex,...item})=>{
         const p=catalog.find(row=>row.id===item.id)!
         const part=p.part
         const vehicle=vehicleIndex===undefined?undefined:part?.vehicles[vehicleIndex]
+        if(registered&&vehicle&&!vehicleFits(vehicle,registered)) conflict('Seçilen parça uyum kaydı müşteri aracıyla eşleşmiyor.')
         if ((part?.revision??null)!==(partRevision??null)||vehicleIndex!==undefined&&!vehicle)
           conflict('Parça kartı değişti. Aracı ve parça kodunu yeniden kontrol edin.')
         if (!part) return item
@@ -127,7 +138,7 @@ wholesaleRoutes.post('/',requireRole('admin','manager',...staffRoles),validate(a
       const draft = await createDraft(tx,tenant,{currentAccountId:customer.id,customer:customer.name,
         issueDate:date,dueDate:body.dueDate,note:body.note,createdBy:author},lines.data)
       if (!draft.ok) conflict('Satış deposunda yeterli stok yok.')
-      const wholesale:WholesaleState = {...sum,requestId:body.requestId,fingerprint,items,
+      const wholesale:WholesaleState = {...sum,requestId:body.requestId,fingerprint,items,customerVehicle:ref,
         stage:'ready',returned:{},movements:[],received:0}
       await tx.update(invoices).set({wholesale,status:'sent'}).where(and(eq(invoices.tenantId,tenant),eq(invoices.id,draft.invoiceId)))
       return {id:draft.invoiceId}
